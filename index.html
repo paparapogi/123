@@ -285,6 +285,10 @@
   .manage .m-name small { display: block; color: var(--muted); font-size: .85rem; }
   .manage .m-acts, .danger, .voice-pick { display: flex; flex-wrap: wrap; gap: .5rem; }
   .voice-box { display: flex; flex-direction: column; gap: .7rem; }
+  .ai-box { display: flex; flex-direction: column; gap: .7rem; padding: .9rem 1rem; border: 1px solid var(--line); border-radius: 1rem; }
+  .ai-row { display: flex; align-items: center; gap: .7rem; }
+  .ai-row label { flex: none; width: 3.6rem; font-weight: 800; color: var(--muted); }
+  .ai-row select { flex: 1; min-width: 0; min-height: 3rem; padding: .4rem .8rem; border: 2px solid var(--line-strong); border-radius: .9rem; background: #0f1a17; color: var(--ivory); font: inherit; }
 
   /* ---------- Pera o Kapalaran ---------- */
   .choice, .roll, .finale { display: flex; flex-direction: column; gap: 1.25rem; }
@@ -746,6 +750,9 @@
   const LS_SOUND = 'pamasko-dice:sound';
   const LS_VOICE = 'pamasko-dice:voice';
   const LS_SOURCE = 'pamasko-dice:voice-source';
+  const LS_AI_KEY = 'pamasko-dice:ai-key';         // the host's ElevenLabs key: this browser only, never the saved game
+  const LS_AI_VOICE = 'pamasko-dice:ai-voice';
+  const LS_AI_MODEL = 'pamasko-dice:ai-model';
   const LS_INTRO = 'pamasko-dice:intro-seen';
   const LS_PAIR = 'pamasko-dice:pair-code';
   const LS_LINK = 'pamasko-dice:phone-link';
@@ -768,6 +775,7 @@
   const store = {
     get(k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { window.localStorage.setItem(k, v); return true; } catch (e) { return false; } },
+    del(k) { try { window.localStorage.removeItem(k); } catch (e) { /* nothing to remove */ } },
   };
 
   /** A fair pick of one of n equally likely outcomes: 0..n-1. */
@@ -1048,9 +1056,234 @@
   };
   const buzz = ms => { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* not available */ } };
 
+  /* ================= The AI voice =================
+     An optional, more natural announcer: ElevenLabs, called straight from this browser with the
+     host's own API key. The key is kept in this browser only and is sent nowhere but ElevenLabs.
+     Every clip is kept on the device once fetched, so a line is only ever paid for once. */
+  const ai = (() => {
+    const API = 'https://api.elevenlabs.io';
+    const available = !hasHost && typeof window.fetch === 'function';     // a page inside Claude may not call other services
+    const FALLBACK_VOICE = 'JBFqnCBsd6RMkjVDRZzb';
+    const MODEL_ORDER = ['eleven_multilingual_v2', 'eleven_v3', 'eleven_flash_v2_5', 'eleven_turbo_v2_5'];
+    const FIL = /^(fil|tl)([-_]|$)/i;
+    let key = available ? (store.get(LS_AI_KEY) || '') : '';
+    let voiceId = store.get(LS_AI_VOICE) || '', modelId = store.get(LS_AI_MODEL) || '';
+    let voices = [], models = [], usage = null, usageAt = 0;
+    let state = 'off';             // off: no key | checking | ready | error: not used until the host fixes it
+    let problem = '', changed = () => {};
+    const on = () => available && state === 'ready' && !!key && !!voiceId && !!modelId;
+
+    // ---- the words as the voice should be given them ----
+    const ONES = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
+    const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+    function spell(n) {
+      if (n < 20) return ONES[n];
+      if (n < 100) return TENS[Math.floor(n / 10)] + (n % 10 ? '-' + ONES[n % 10] : '');
+      if (n < 1000) return ONES[Math.floor(n / 100)] + ' hundred' + (n % 100 ? ' ' + spell(n % 100) : '');
+      if (n < 1000000) return spell(Math.floor(n / 1000)) + ' thousand' + (n % 1000 ? ' ' + spell(n % 1000) : '');
+      return String(n);
+    }
+    /** A written line as the AI voice gets it: no marks, pesos as a word, numbers spelled out so they are read one way only. */
+    const spoken = text => untag(text).replace(/₱([\d,]+)/g, '$1 pesos').replace(/[‘’]/g, "'").replace(/[“”]/g, '')
+      .replace(/\d{1,3}(?:,\d{3})+|\d+/g, m => spell(+m.replace(/,/g, ''))).trim();
+
+    // ---- talking to the service ----
+    async function call(path, opts) {
+      let res;
+      try { res = await window.fetch(API + path, Object.assign({}, opts, { headers: Object.assign({ 'xi-api-key': key }, opts && opts.headers) })); }
+      catch (e) { throw { status: 0, code: 'network', message: '' }; }
+      if (res.ok) return res;
+      let detail = null;
+      try { const body = await res.json(); detail = body && body.detail; } catch (e) { /* no readable reason */ }
+      if (Array.isArray(detail)) detail = { message: detail[0] && detail[0].msg };
+      const d = detail && typeof detail === 'object' ? detail : { message: typeof detail === 'string' ? detail : '' };
+      throw { status: res.status, code: String(d.status || d.code || ''), message: String(d.message || '') };
+    }
+    function explain(e) {
+      if (!e || e.status === 0) return 'Can’t reach ElevenLabs from this page. Check the internet connection.';
+      const said = e.message ? ` ElevenLabs says: “${e.message.slice(0, 180)}”` : '';
+      if (/quota|payment_required|insufficient/i.test(e.code) || e.status === 402) return 'The ElevenLabs account is out of credits for now.' + said;
+      if (/invalid_api_key/i.test(e.code)) return 'ElevenLabs did not accept the key. Remove it and paste it again.';
+      if (/missing_permissions/i.test(e.code)) return 'This key is not allowed to make speech. In ElevenLabs, give the key Text to Speech access.' + said;
+      if (e.status === 429) return 'ElevenLabs is busy just now.';
+      if (/voice_not_found/i.test(e.code) || e.status === 404) return 'That voice is not available to this account. Pick another one.' + said;
+      if (e.status === 401) return 'ElevenLabs refused the request.' + said;
+      return `The AI voice could not read a line (error ${e.status}).` + said;
+    }
+    const lasting = e => !!e && e.status >= 400 && e.status < 500 && e.status !== 429 && e.status !== 408;   // will fail again the same way
+
+    async function refreshUsage(force) {
+      if (!available || !key || (!force && Date.now() - usageAt < 15000)) return;
+      usageAt = Date.now();
+      try {
+        const u = await (await call('/v1/user/subscription')).json();
+        if (u && typeof u.character_count === 'number') { usage = { used: u.character_count, limit: u.character_limit, tier: String(u.tier || '') }; changed(); }
+      } catch (e) { /* the count is only for show */ }
+    }
+
+    /** Check the key and load what this account can use. */
+    async function connect() {
+      if (!available || !key) { state = 'off'; changed(); return; }
+      state = 'checking'; problem = ''; changed();
+      const mine = key;
+      const get = path => call(path).then(r => r.json()).catch(e => ({ failed: e }));
+      const [m, v, u] = await Promise.all([get('/v1/models'), get('/v2/voices?page_size=100'), get('/v1/user/subscription')]);
+      if (key !== mine) return;
+      const stop = [v, u, m].map(x => x && x.failed).find(e => e && (e.status === 0 || /invalid_api_key/i.test(e.code)));
+      if (stop) { state = 'error'; problem = explain(stop); changed(); return; }
+      const all = (Array.isArray(m) ? m : []).filter(x => x && x.model_id && x.can_do_text_to_speech !== false).map(x => ({
+        id: String(x.model_id), name: String(x.name || x.model_id), cost: +x.token_cost_factor || 1,
+        fil: !Array.isArray(x.languages) || !x.languages.length || x.languages.some(l => FIL.test((l && l.language_id) || '')) }));
+      models = all.some(x => x.fil) ? all.filter(x => x.fil) : all;
+      voices = ((v && Array.isArray(v.voices)) ? v.voices : []).filter(x => x && x.voice_id).map(x => {
+        const L = x.labels || {};
+        return { id: String(x.voice_id), name: String(x.name || 'Voice'), about: [L.accent, L.gender, L.descriptive || L.description].filter(Boolean).join(', '),
+          fil: (Array.isArray(x.verified_languages) && x.verified_languages.some(l => FIL.test((l && l.language) || ''))) || FIL.test(L.language || '') };
+      }).sort((a, b) => (b.fil - a.fil) || a.name.localeCompare(b.name));
+      usage = u && typeof u.character_count === 'number' ? { used: u.character_count, limit: u.character_limit, tier: String(u.tier || '') } : null;
+      usageAt = Date.now();
+      if (!modelId || (models.length && !models.some(x => x.id === modelId))) modelId = (MODEL_ORDER.map(id => models.find(x => x.id === id)).find(Boolean) || models[0] || { id: MODEL_ORDER[0] }).id;
+      if (!voiceId) voiceId = (voices.find(x => x.fil) || voices[0] || { id: FALLBACK_VOICE }).id;
+      state = 'ready';
+      changed();
+    }
+
+    // ---- clips: kept in memory for the evening and on the device for good ----
+    let dbp = null;
+    const idb = () => dbp || (dbp = new Promise(res => {
+      try {
+        const rq = window.indexedDB.open('pamasko-dice-voice', 1);
+        rq.onupgradeneeded = () => rq.result.createObjectStore('clips');
+        rq.onsuccess = () => res(rq.result);
+        rq.onerror = rq.onblocked = () => res(null);
+      } catch (e) { res(null); }
+    }));
+    const idbGet = k => idb().then(d => d ? new Promise(res => {
+      try { const rq = d.transaction('clips').objectStore('clips').get(k); rq.onsuccess = () => res(rq.result || null); rq.onerror = () => res(null); } catch (e) { res(null); }
+    }) : null);
+    const idbPut = (k, v) => idb().then(d => { try { if (d) d.transaction('clips', 'readwrite').objectStore('clips').put(v, k); } catch (e) { /* kept in memory only */ } });
+
+    const mem = new Map(), line = [];    // every clip asked for; the ones still waiting their turn
+    let busyNow = 0;
+    function pump() {
+      while (busyNow < 2 && line.length) {       // two at a time: what the smallest plan allows
+        const e = line.shift();
+        e.waiting = false;
+        busyNow += 1;
+        e.go().then(() => { busyNow -= 1; pump(); });
+      }
+    }
+    async function fetchClip(text) {
+      for (let attempt = 0; ; attempt++) {
+        const ctl = typeof window.AbortController === 'function' ? new window.AbortController() : null;
+        const giveUp = setTimeout(() => { if (ctl) ctl.abort(); }, 15000);        // a request that hangs must not hold up the others
+        try {
+          const res = await call(`/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'audio/mpeg' }, body: JSON.stringify({ text, model_id: modelId }), signal: ctl ? ctl.signal : undefined });
+          const bytes = await res.arrayBuffer();
+          clearTimeout(giveUp);
+          if (!bytes || bytes.byteLength < 200) throw { status: 502, code: 'empty', message: '' };
+          return bytes;
+        } catch (e) {
+          clearTimeout(giveUp);
+          if (attempt === 0 && !lasting(e)) { await new Promise(r => setTimeout(r, 900)); continue; }     // one more go at a hiccup
+          throw e;
+        }
+      }
+    }
+    /** The sound of one line, as bytes, or null if it can't be had. `urgent` means it is about to be spoken. */
+    function clip(text, urgent) {
+      if (!on()) return Promise.resolve(null);
+      const say = spoken(text), k = `${voiceId}|${modelId}|${say}`;
+      let e = mem.get(k);
+      if (e) {
+        if (urgent && e.waiting) { line.splice(line.indexOf(e), 1); line.unshift(e); }
+        return e.promise;
+      }
+      e = { waiting: false, go: null };
+      e.promise = idbGet(k).then(saved => saved || new Promise(res => {
+        e.go = () => fetchClip(say).then(bytes => { problem = ''; idbPut(k, bytes); refreshUsage(); res(bytes); }, err => {
+          problem = explain(err);
+          if (lasting(err)) state = 'error';        // a refused key or an empty account: stop asking until the host looks
+          mem.delete(k);                            // a line that failed may be asked for again later
+          changed();
+          res(null);
+        });
+        e.waiting = true;
+        if (urgent) line.unshift(e); else line.push(e);
+        pump();
+      }));
+      mem.set(k, e);
+      return e.promise;
+    }
+    /** Fetch a list of lines ahead of time. */
+    async function prepare(texts, tick) {
+      let done = 0, failed = 0;
+      await Promise.all(texts.map(t => clip(t).then(b => { if (b) done += 1; else failed += 1; tick(done, failed); })));
+      return { done, failed };
+    }
+
+    // ---- playing a clip ----
+    let current = null;
+    function halt() {
+      const c = current;
+      if (!c) return;
+      current = null;
+      try { c.src.onended = null; c.src.stop(); } catch (e) { /* already over */ }
+      c.end(false);
+    }
+    /** Play a clip. `live()` says whether this line is still the one wanted. Resolves true if it played to the end. */
+    async function play(bytes, onStart, live) {
+      const ac = audio();
+      if (!ac) return false;
+      let buf;
+      try { buf = await ac.decodeAudioData(bytes.slice(0)); } catch (e) { return false; }
+      if (!live()) return false;
+      halt();
+      return new Promise(done => {
+        let over = false;
+        const end = ok => { if (over) return; over = true; clearTimeout(guard); done(ok); };
+        const guard = setTimeout(() => { if (current && current.end === end) current = null; end(true); }, buf.duration * 1000 + 3000);
+        try {
+          const src = ac.createBufferSource();
+          src.buffer = buf;
+          src.connect(ac.destination);
+          current = { src, end };
+          src.onended = () => { if (current && current.end === end) current = null; end(true); };
+          src.start();
+          if (onStart) onStart();
+        } catch (e) { current = null; end(false); }
+      });
+    }
+
+    return {
+      available, on, connect, clip, prepare, play, halt, refreshUsage,
+      state: () => state,
+      problem: () => problem,
+      voices: () => voices,
+      models: () => models,
+      voiceId: () => voiceId,
+      modelId: () => modelId,
+      voiceName() { const v = voices.find(x => x.id === voiceId); return v ? v.name : 'ElevenLabs'; },
+      onChange(fn) { changed = fn; },
+      setKey(k) { key = k; store.set(LS_AI_KEY, k); connect(); },
+      forget() { key = ''; store.del(LS_AI_KEY); state = 'off'; problem = ''; usage = null; halt(); changed(); },
+      setVoice(id) { if (id) { voiceId = id; store.set(LS_AI_VOICE, id); } },
+      setModel(id) { if (id) { modelId = id; store.set(LS_AI_MODEL, id); } },
+      cost: texts => texts.reduce((n, t) => n + spoken(t).length, 0),
+      describe() {
+        if (state === 'checking') return 'Checking the key with ElevenLabs…';
+        if (state === 'error') return problem || 'The AI voice is not working.';
+        if (state !== 'ready') return '';
+        const plan = usage ? ` ${usage.tier ? usage.tier[0].toUpperCase() + usage.tier.slice(1) + ' plan: ' : ''}${num(usage.used)} of ${num(usage.limit)} characters used so far this month.` : '';
+        return 'The AI voice is ready.' + plan + (problem ? ' Last problem: ' + problem : '');
+      },
+    };
+  })();
+
   /* ================= The announcer =================
-     Lines are spoken by a Claude voice or by the device's own voice, whichever the host picks
-     and the page is allowed. Every line is also on screen, so the show works in silence.
+     Lines are spoken by a Claude voice, by the device's own voice or by the AI voice, whichever the
+     host picks and the page is allowed. Every line is also on screen, so the show works in silence.
      Whole Tagalog sentences are marked [tl]...[/tl] so a Filipino voice can take them. */
   const voice = (() => {
     const NAMES = ['buttery', 'airy', 'glassy', 'rounded'];
@@ -1058,11 +1291,11 @@
     let tts = null, filCode = '', blocked = false, quietUntil = 0, talking = false, lineHandler = null, reading = 0;
     let enVoice = null, filVoice = null;
     let name = NAMES.includes(store.get(LS_VOICE)) ? store.get(LS_VOICE) : NAMES[0];
-    let source = store.get(LS_SOURCE) === 'device' ? 'device' : 'claude';
+    let source = ['device', 'ai'].includes(store.get(LS_SOURCE)) ? store.get(LS_SOURCE) : 'claude';
     let synth = null;
     try { synth = window.speechSynthesis || null; } catch (e) { synth = null; }
     const hasDevice = () => !!synth && typeof window.SpeechSynthesisUtterance === 'function';
-    const kind = () => (source === 'device' && hasDevice() ? 'device' : tts ? 'claude' : hasDevice() ? 'device' : 'none');
+    const kind = () => (source === 'ai' && ai.on() ? 'ai' : source === 'device' && hasDevice() ? 'device' : tts ? 'claude' : hasDevice() ? 'device' : 'none');
 
     const parts = text => text.split(/\[tl\]|\[\/tl\]/).map((t, i) => ({ text: t.trim(), tl: i % 2 === 1 })).filter(p => p.text);
     const tidy = text => untag(text).replace(/₱([\d,]+)/g, '$1 pesos').replace(/[‘’]/g, "'").replace(/[“”]/g, '');
@@ -1133,11 +1366,27 @@
       });
     }
 
+    // One line in the AI voice. If its clip can't be had in time, this device's voice reads the line
+    // instead, so a slow connection never leaves the show silent.
+    async function aiSay(text, mine, onStart, patience) {
+      const bytes = await Promise.race([ai.clip(text, true), waitMs(patience).then(() => null)]);
+      if (reading !== mine) return false;
+      if (bytes) {
+        setTalking(true);
+        const ok = await ai.play(bytes, onStart, () => reading === mine);
+        if (reading === mine) setTalking(false);
+        if (ok || reading !== mine) return ok;
+      }
+      return hasDevice() ? deviceSay(text, onStart) : false;
+    }
+
     /** Say one line now, replacing anything being said. Resolves true if it was spoken to the end. */
     function say(text) {
       if (!ready()) return Promise.resolve(false);
       reading += 1;
       lineHandler = null;
+      ai.halt();
+      if (kind() === 'ai') { try { if (synth) synth.cancel(); } catch (e) { /* nothing to cancel */ } return aiSay(text, reading, null, 6000); }
       if (kind() === 'claude') return tts.speak(claudeLines(text), { voice: name, rate: RATE }).then(() => true, e => { failed(e); return false; });
       try { synth.cancel(); } catch (e) { /* nothing to cancel */ }
       return deviceSay(text);
@@ -1147,6 +1396,19 @@
     function script(texts, onLine) {
       if (!ready()) return Promise.resolve(false);
       const mine = ++reading;
+      ai.halt();
+      if (kind() === 'ai') {
+        try { if (synth) synth.cancel(); } catch (e) { /* nothing to cancel */ }
+        texts.forEach(t => ai.clip(t));           // all of them are fetched in the background, in order, while the first ones play
+        return (async () => {
+          let ok = true;
+          for (let i = 0; i < texts.length && ok && reading === mine; i++) {
+            ok = await aiSay(texts[i], mine, () => { if (reading === mine) onLine(i); }, i ? 9000 : 12000);
+            if (ok && i < texts.length - 1) await waitMs(260);
+          }
+          return ok && reading === mine;
+        })();
+      }
       if (kind() === 'claude') {
         lineHandler = onLine;
         const all = [];
@@ -1163,6 +1425,7 @@
     function stop() {
       reading += 1;
       lineHandler = null;
+      ai.halt();
       try { if (tts) tts.stop().catch(() => {}); } catch (e) { /* nothing playing */ }
       try { if (synth) synth.cancel(); } catch (e) { /* nothing playing */ }
       setTalking(false);
@@ -1170,8 +1433,12 @@
 
     return {
       init, say, script, stop, guess, NAMES, kind,
-      sources: () => [tts ? 'claude' : '', hasDevice() ? 'device' : ''].filter(Boolean),
-      setSource(k) { source = k === 'device' ? 'device' : 'claude'; store.set(LS_SOURCE, source); stop(); },
+      sources: () => [tts ? 'claude' : '', hasDevice() ? 'device' : '', ai.available ? 'ai' : ''].filter(Boolean),
+      setSource(k) { source = k === 'device' ? 'device' : k === 'ai' ? 'ai' : 'claude'; store.set(LS_SOURCE, source); stop(); },
+      /** The voice the host chose, even while it is still being set up. */
+      picked: () => (source === 'ai' && ai.available ? 'ai' : kind()),
+      /** A line that will be wanted in a moment: the AI voice fetches it now so it can answer on the beat. */
+      prime(text) { if (ready() && kind() === 'ai') ai.clip(text); },
       hasFilipino: () => !!filVoice,
       blocked: () => blocked,
       talking: () => talking,
@@ -1180,6 +1447,7 @@
       describe() {
         if (blocked) return 'Reading aloud is switched off for this page. Turn it back on in the page’s Permissions menu.';
         const k = kind();
+        if (k === 'ai') return `The AI voice (${ai.voiceName()}) announces the show. If a line can’t be fetched in time, this device’s voice reads it.`;
         if (k === 'claude') return filCode
           ? 'A Claude voice announces the show, and its Filipino voice reads the Tagalog sentences.'
           : 'A Claude voice announces the show. It is an English voice, so Tagalog words come out with an accent.';
@@ -1192,10 +1460,12 @@
   })();
 
   // What the announcer says. Short, warm, a little cheeky.
+  const PICK_OPEN = {
+    first: ['Who goes first? Spin the wheel.', 'Let’s find our first player. Spin it!'],
+    next: ['Who’s next? Spin the wheel.', 'Let’s see who’s up next. Spin it!', 'Next player. The wheel decides.'],
+  };
   const lines = {
-    pickOpen: first => first
-      ? oneOf(['Who goes first? Spin the wheel.', 'Let’s find our first player. Spin it!'])
-      : oneOf(['Who’s next? Spin the wheel.', 'Let’s see who’s up next. Spin it!', 'Next player. The wheel decides.']),
+    pickOpen: first => oneOf(first ? PICK_OPEN.first : PICK_OPEN.next),
     turnFirst: n => oneOf([`${n}! You go first. So for you, no question. Pera... AT kapalaran! Keep the three hundred, and roll for free.`,
       `${n} goes first! And the first player gets both. Pera... AT kapalaran! The three hundred is yours. Now roll.`]),
     fateFree: n => oneOf([`A free roll for ${n}. Nothing to lose. Give those dice a good shake.`, `Free roll! No pressure at all, ${n}. Okay... a little pressure.`]),
@@ -1229,8 +1499,29 @@
     tookBag: n => `The bag! Brave. Nobody knows what's inside... except RJ. Good luck, ${n}.`,
     keptCash: n => `${n} keeps the cash. Fair enough.`,
     goodbye: () => 'And now... that really is our show. Maligayang Pasko, Rivera family!',
+    sample: () => 'Mga Tito, mga Tita! Welcome to Rivera Royale. Pera... o kapalaran?',      // a short one, for trying out AI voices
     test: () => 'Mga Tito, mga Tita. Welcome to Rivera Royale! [tl]Si RJ, ang pinaka-poging pinsan at pamangkin ninyo, ay may inihandang simpleng palaro.[/tl] Pera... o kapalaran?',
   };
+
+  /* Lines the game can see coming are written, and handed to the AI voice, a few seconds early: the dice
+     are drawn before they are shown, and the name wheel knows where it will stop. `cue` settles the
+     wording and starts the fetch; `take` gives that same wording back when it is time to speak. */
+  const cued = {};
+  function cue(key, make) { if (!(key in cued)) { cued[key] = make(); voice.prime(cued[key]); } return cued[key]; }
+  function take(key, make) { const text = key in cued ? cued[key] : make(); delete cued[key]; return text; }
+  function uncue(id) { Object.keys(cued).forEach(k => { if (k.split(':')[1] === id) delete cued[k]; }); }
+  /** Everything the announcer will say about a turn whose dice have just been drawn. */
+  function cueTurn(p) {
+    p.rolls.forEach((R, k) => {
+      if (!R.spins.length) { cue('result:' + p.id, () => lines.result(p)); return; }
+      cue(`wheelOpen:${p.id}:${k}`, () => lines.wheelOpen(p.name));
+      R.spins.forEach((sp, j) => {
+        if (sp.won === AGAIN) cue(`again:${p.id}:${k}:${j}`, () => lines.spinAgain(p.name));
+        else if (sp.won === REROLL) cue(`reroll:${p.id}:${k}`, () => lines.rollAgain(p.name));
+        else cue('wheel:' + p.id, () => lines.wheel(p));
+      });
+    });
+  }
 
   /* ================= Confetti and sparks ================= */
   const fx = (() => {
@@ -1309,7 +1600,7 @@
   /* ================= Views ================= */
   let route = { name: 'home' };
   let busy = false;              // an animation owns the screen; hold re-renders until it ends
-  const ui = { hostOpen: false, sidesOpen: false, addError: '', animRound: -1, enter: true, fresh: null, qr: '', pending: null, perkTold: false };
+  const ui = { hostOpen: false, sidesOpen: false, addError: '', animRound: -1, enter: true, fresh: null, qr: '', pending: null, perkTold: false, tito: '', aiDraft: '', aiNote: '', aiPrep: null };
   const canFull = !!(document.fullscreenEnabled && document.documentElement.requestFullscreen);
   let introSeen = store.get(LS_INTRO) === '1';
 
@@ -1495,9 +1786,9 @@
       </span></li>`;
     }).join('');
     const srcs = voice.sources();
-    const srcLabel = k => (k === 'claude' ? 'Claude voice' : voice.hasFilipino() ? 'This device’s Filipino voice' : 'This device’s voice');
+    const srcLabel = k => (k === 'claude' ? 'Claude voice' : k === 'ai' ? 'AI voice (ElevenLabs)' : voice.hasFilipino() ? 'This device’s Filipino voice' : 'This device’s voice');
     const sourcePick = srcs.length > 1 && !voice.blocked()
-      ? `<div class="voice-pick">${srcs.map(k => `<button class="btn quiet${k === voice.kind() ? ' on' : ''}" data-action="voice-source" data-source="${k}">${srcLabel(k)}</button>`).join('')}</div>` : '';
+      ? `<div class="voice-pick">${srcs.map(k => `<button class="btn quiet${k === voice.picked() ? ' on' : ''}" data-action="voice-source" data-source="${k}">${srcLabel(k)}</button>`).join('')}</div>` : '';
     const voices = voice.kind() === 'claude' && !voice.blocked()
       ? `<div class="voice-pick">${voice.NAMES.map(v => `<button class="btn quiet${v === voice.name() ? ' on' : ''}" data-action="voice" data-voice="${v}">${v[0].toUpperCase() + v.slice(1)}</button>`).join('')}</div>` : '';
     let phoneBox = '';
@@ -1526,6 +1817,7 @@
           ${sourcePick}
           <p class="fine">${esc(voice.describe())}</p>
           ${voices}
+          ${voice.picked() === 'ai' ? aiBoxHTML() : ''}
           <div class="danger">
             ${voice.kind() !== 'none' && !voice.blocked() ? '<button class="btn quiet" data-action="voice-test">Test the voice</button>' : ''}
             <button class="btn quiet" data-action="intro">Play the show intro</button>
@@ -1559,6 +1851,37 @@
         <section class="sec"><h2>The record</h2>${record}</section>
       </div>
       ${host}`;
+  }
+
+  /** Host tools for the AI voice: the key, then the voice, the model and a button that fetches the fixed lines ahead of time. */
+  function aiBoxHTML() {
+    const st = ai.state(), opt = (v, label, on) => `<option value="${esc(v)}"${on ? ' selected' : ''}>${esc(label)}</option>`;
+    if (st === 'off') return `<div class="ai-box">
+        <p class="fine">A more natural announcer, from ElevenLabs. Paste your ElevenLabs API key here. It is kept on this device only and is sent nowhere except ElevenLabs.</p>
+        <form id="ai-form" class="add" novalidate>
+          <label class="sr" for="ai-key">ElevenLabs API key</label>
+          <input id="ai-key" name="key" type="password" maxlength="200" placeholder="Paste the API key" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+          <button class="btn ghost" type="submit">Save</button>
+        </form>
+        ${ui.aiNote ? `<p class="error" role="alert">${esc(ui.aiNote)}</p>` : ''}
+      </div>`;
+    const vs = ai.voices(), ms = ai.models(), prep = ui.aiPrep, ready = st === 'ready';
+    const voiceOpts = (vs.some(v => v.id === ai.voiceId()) ? '' : opt(ai.voiceId(), 'The voice saved earlier', true))
+      + vs.map(v => opt(v.id, v.name + (v.fil ? ' · Filipino' : '') + (v.about ? ' · ' + v.about : ''), v.id === ai.voiceId())).join('');
+    const modelOpts = (ms.some(m => m.id === ai.modelId()) ? '' : opt(ai.modelId(), ai.modelId(), true))
+      + ms.map(m => opt(m.id, m.name + (m.cost !== 1 ? ` (${m.cost}× the credits)` : ''), m.id === ai.modelId())).join('');
+    return `<div class="ai-box">
+        <p class="${st === 'error' ? 'error' : 'fine'}"${st === 'error' ? ' role="alert"' : ''}>${esc(ai.describe())}</p>
+        ${ready ? `<div class="ai-row"><label for="ai-voice">Voice</label><select id="ai-voice">${voiceOpts}</select></div>
+        <div class="ai-row"><label for="ai-model">Model</label><select id="ai-model">${modelOpts}</select></div>
+        <p class="fine">Pick a voice, then tap Test the voice. A line uses credits the first time it is read; after that it is kept on this device.</p>` : ''}
+        <div class="danger">
+          ${ready ? `<button class="btn quiet" data-action="ai-prepare"${prep && prep.running ? ' disabled' : ''}>Get the show ready</button>` : ''}
+          ${st === 'error' ? '<button class="btn quiet" data-action="ai-retry">Try again</button>' : ''}
+          <button class="btn quiet" data-action="ai-forget" data-confirm="Tap again to remove the key">Remove the key</button>
+        </div>
+        ${ready ? `<p class="fine" id="ai-prep">${esc(prep ? prep.note : `“Get the show ready” fetches the intro and the other fixed lines now (about ${num(ai.cost(fixedLines()))} characters, once), so the show never waits on the internet for them.`)}</p>` : ''}
+      </div>`;
   }
 
   /** What the first player of the night gets. Kept off the screen until the surprise has been sprung. */
@@ -1771,6 +2094,7 @@
     const old = document.getElementById('new-name');
     const typed = old ? old.value : '';
     const hadFocus = !!old && document.activeElement === old;
+    const onKey = !!document.activeElement && document.activeElement.id === 'ai-key';
 
     let body;
     const p = route.id ? player(route.id) : null;
@@ -1786,6 +2110,8 @@
 
     const input = document.getElementById('new-name');
     if (input) { input.value = typed; if (hadFocus) input.focus(); }
+    const keyBox = document.getElementById('ai-key');
+    if (keyBox) { keyBox.value = ui.aiDraft; if (onKey) keyBox.focus(); }
     wheelWaiting = route.name === 'pick' && !showing ? power => actions['pick-spin'](power) : null;     // a swing of the dice phone spins it too
     tellPhone();
   }
@@ -1871,7 +2197,7 @@
   function introBeats() {
     const named = re => state.players.filter(p => re.test(p.name)).map(p => p.name);
     const lola = named(/^lola\b/i)[0], titos = named(/^tito\b/i);
-    const tito = titos.length ? oneOf(titos) : 'Tito';
+    const tito = titos.length ? (titos.includes(ui.tito) ? ui.tito : (ui.tito = oneOf(titos))) : 'Tito';     // the same Tito all evening, so a line fetched early is the line read
     const showDice = `<div class="show-dice">${DICE.map((d, i) => dieHTML(i, null, 'tumble')).join('')}</div>`;
     const bill = `<div class="bill"><small>Pamasko</small>${peso(STAKE)}</div>`;
     return [
@@ -1903,11 +2229,11 @@
   }
   /* The first player's surprise. Nobody is told beforehand: the first person called up is asked the usual
      question, and then the show interrupts itself to say they get the cash and the roll. */
-  function startSurprise(p) {
+  function surpriseBeats(p) {
     const n = p.name;
     const bill = `<div class="bill"><small>Pamasko</small>${peso(STAKE)}</div>`;
     const dice = `<div class="show-dice">${DICE.map((d, i) => dieHTML(i, null, 'tumble')).join('')}</div>`;
-    playShow([
+    return [
       { kicker: 'First up', big: `${n}: Pera o Kapalaran?`, art: `<div class="versus">${bill}<i>o</i>${dice}</div>`,
         vo: `${n}, come on down! You are first. One question. Pera... o kapalaran?` },
       { dark: true, cls: 'flicker', big: 'But wait…', sound: 'rumble', vo: 'But wait. Don’t answer yet.' },
@@ -1915,11 +2241,20 @@
         vo: `RJ has a surprise. ${n} is our very first player tonight. And the first player... gets both.` },
       { kicker: `${n} keeps the ${peso(STAKE)} and rolls for free`, big: 'Pera AT Kapalaran!', foil: true, art: `<div class="versus">${bill}<i>at</i>${dice}</div>`, sound: 'fanfare', party: true,
         vo: 'Pera... AT kapalaran! Keep the three hundred. And roll for free. Everybody else... you should have gone first.' },
-    ], 'A surprise for the first player', () => {
+    ];
+  }
+  function startSurprise(p) {
+    playShow(surpriseBeats(p), 'A surprise for the first player', () => {
       ui.perkTold = true;
       go({ name: 'choice', id: p.id });
       sfx.slam();
+      cue('free:' + p.id, () => lines.fateFree(p.name));
     });
+  }
+  /** Lines that are certain to be read and never change: worth fetching before the family sits down. */
+  function fixedLines() {
+    const sure = surpriseBeats({ name: '' }).filter((b, i) => i === 1 || i === 3).map(b => b.vo);
+    return introBeats().map(b => b.vo).concat(PICK_OPEN.first, PICK_OPEN.next, sure, [lines.oneMore(), lines.goodbye(), lines.sample()]);
   }
 
   function startIntro() {
@@ -1943,7 +2278,7 @@
     const credits = `<div class="credits"><div class="credits-roll">${logoHTML()}
       ${cr('Created and hosted by', 'RJ')}${cr('Pinaka-poging pinsan at pamangkin', 'RJ (ayon kay RJ)')}${cr('Head of finance', 'RJ’s wallet')}
       ${cr('Starring', P.map(p => p.name))}
-      ${cr('Dice wrangler', 'Kapalaran')}${cr('Wheel operator', 'Swerte')}${cr('Catering', 'Whoever cooked. Salamat po!')}${cr('Built with', 'Claude')}
+      ${cr('Dice wrangler', 'Kapalaran')}${cr('Wheel operator', 'Swerte')}${cr('Catering', 'Whoever cooked. Salamat po!')}${voice.kind() === 'ai' ? cr('Announcer’s voice', 'ElevenLabs') : ''}${cr('Built with', 'Claude')}
       <p class="cr"><small>No Titos or Titas were harmed in the making of this show</small></p>
       ${cr('Maligayang Pasko', String(new Date().getFullYear()))}</div></div>`;
     const beats = [
@@ -2086,7 +2421,7 @@
       // No roulette: this is the roll that counts, so the player's saved result is this roll's.
       const jackpot = star(2), bust = R.dice[2] === 0, times = timesOf(R.dice[2]);
       label.textContent = 'takes home';
-      setTimeout(() => voice.say(lines.result(p)), jackpot ? 900 : 350);
+      setTimeout(() => voice.say(take('result:' + p.id, () => lines.result(p))), jackpot ? 900 : 350);
       if (jackpot) {
         root.classList.add('is-jackpot');
         sfx.jackpot(); buzz([60, 40, 60, 40, 220]); bigShow();
@@ -2169,7 +2504,7 @@
     if (!j) {
       banner('Roulette!', `${p.name}, spin the wheel`, 1500);
       sfx.fanfare(); buzz([40, 40, 40]);
-      voice.say(lines.wheelOpen(p.name));
+      voice.say(take(`wheelOpen:${p.id}:${k}`, () => lines.wheelOpen(p.name)));
     }
     setTimeout(() => {
       holder.insertAdjacentHTML('afterend', wheelWrapHTML(R, sp, false));
@@ -2188,19 +2523,19 @@
         if (w === AGAIN) {                       // that wedge is gone: the wheel comes back without it
           banner('Spin again!', 'That one comes off the wheel', 1700);
           sfx.star(); buzz([40, 40, 40]); fx.at(wheel, { n: 40, power: 12 });
-          voice.say(lines.spinAgain(p.name));
+          voice.say(take(`again:${p.id}:${k}:${j}`, () => lines.spinAgain(p.name)));
           setTimeout(() => openWheel(p, k, j + 1, root, wrap, amt, label, soFar, closeTurn), still ? 900 : 2300);
           return;
         }
         if (w === REROLL) {                      // hand the dice back; the next throw reveals the roll that counts
           banner('Roll again!', 'All three dice, one more time', 1900);
           sfx.fanfare(); buzz([40, 40, 40]); fx.at(wheel, { n: 40, power: 12 });
-          voice.say(lines.rollAgain(p.name));
+          voice.say(take(`reroll:${p.id}:${k}`, () => lines.rollAgain(p.name)));
           setTimeout(() => { busy = false; ui.pending = { id: p.id, k: k + 1 }; render(); }, still ? 1000 : 2400);
           return;
         }
         label.textContent = 'takes home';
-        setTimeout(() => voice.say(lines.wheel(p)), 500);
+        setTimeout(() => voice.say(take('wheel:' + p.id, () => lines.wheel(p))), 500);
         if (times) banner(`×${times}!`, `${peso(base)} becomes ${peso(base * times)}`, 1700);
         if (w === BAGWIN || rollPay(p) >= 500) {
           root.classList.add('is-jackpot');
@@ -2488,6 +2823,7 @@
       // The player has a finger on an answer but hasn't locked it in: show the room what they are eyeing.
       clearTimeout(eyeOff);
       $app.querySelectorAll('.eyed').forEach(d => d.classList.remove('eyed'));
+      if (m.what === 'pera' && p && route.name === 'choice' && !firstUp(state)) cue('pera:' + p.id, () => lines.pera(p.name));
       const target = m.what === 'pera' ? $app.querySelector('.choice .door:not(.fate)')
         : m.what === 'cash' || m.what === 'bag' ? $app.querySelector(`.offer:not(.done) [data-choice="${m.what}"]`) : null;
       if (target) { target.classList.add('eyed'); sfx.tick(); eyeOff = setTimeout(() => target.classList.remove('eyed'), 4600); }
@@ -2740,14 +3076,39 @@
     'phone-on'() { startPhoneLink(); render(); },
     'phone-off'() { stopPhoneLink(); render(); },
     voice(el) { voice.setName(el.dataset.voice); render(); voice.say(lines.test()); },
-    'voice-source'(el) { voice.setSource(el.dataset.source); render(); voice.say(lines.test()); },
-    'voice-test'() { voice.say(lines.test()); },
+    'voice-source'(el) {
+      voice.setSource(el.dataset.source);
+      render();
+      if (voice.kind() === el.dataset.source) voice.say(el.dataset.source === 'ai' ? lines.sample() : lines.test());     // an AI voice still being set up has nothing to say yet
+    },
+    'voice-test'() { voice.say(voice.kind() === 'ai' ? lines.sample() : lines.test()); },
+    'ai-retry'() { ai.connect(); },
+    'ai-forget'() { ai.forget(); ui.aiPrep = null; ui.aiDraft = ''; ui.aiNote = ''; },
+    'ai-prepare'() {
+      if (ui.aiPrep && ui.aiPrep.running) return;
+      const texts = fixedLines();
+      const note = text => { ui.aiPrep.note = text; const el = document.getElementById('ai-prep'); if (el) el.textContent = text; };
+      ui.aiPrep = { running: true, note: `Fetching ${texts.length} lines…` };
+      render();
+      ai.prepare(texts, (done, failed) => note(`Fetched ${done + failed} of ${texts.length} lines…`)).then(r => {
+        ui.aiPrep = { running: false, note: r.failed
+          ? `${r.done} of ${texts.length} lines are stored on this device. ${r.failed} could not be fetched. ${ai.problem() || 'Try again in a moment.'}`
+          : `All ${r.done} fixed lines are stored on this device. The intro will start without waiting.` };
+        ai.refreshUsage(true);
+        if (route.name === 'home') render();
+      });
+    },
     turn(el) {
       const p = player(el.dataset.id);
       // The very first call-up of the night springs the surprise before the question is ever answered.
       if (p && p.status === 'waiting' && firstUp(state) && !ui.perkTold && !showing) { startSurprise(p); return; }
       go({ name: 'choice', id: el.dataset.id });
-      if (p && route.name === 'choice') { sfx.slam(); voice.say(firstUp(state) ? lines.turnFirst(p.name) : lines.turn(p.name)); }
+      if (p && route.name === 'choice') {
+        const first = firstUp(state);
+        sfx.slam();
+        voice.say(take((first ? 'first:' : 'turn:') + p.id, () => (first ? lines.turnFirst(p.name) : lines.turn(p.name))));
+        cue((first ? 'free:' : 'fate:') + p.id, () => (first ? lines.fateFree(p.name) : lines.fate(p.name)));     // the likeliest answer, ready before it is given
+      }
     },
     // Who goes next is left to a wheel of the waiting names.
     pick() {
@@ -2763,6 +3124,9 @@
       const waiting = state.players.filter(p => p.status === 'waiting');
       if (busy || !wrap || !waiting.length) return;
       const n = waiting.length, k = randInt(n), a = 360 / n;       // every waiting name is equally likely
+      // The wheel knows where it will stop: the announcer's next words can be fetched while it turns.
+      if (firstUp(state) && !ui.perkTold) surpriseBeats(waiting[k]).forEach(b => voice.prime(b.vo));
+      else { const first = firstUp(state), w = waiting[k]; cue((first ? 'first:' : 'turn:') + w.id, () => (first ? lines.turnFirst(w.name) : lines.turn(w.name))); }
       const wheel = wrap.querySelector('.wheel');
       busy = true;
       wheelWaiting = null;
@@ -2781,8 +3145,8 @@
     },
     'to-roll'(el) {
       const p = player(el.dataset.id);
-      if (p && firstUp(state)) { banner('Free roll!', `${p.name} keeps the ${peso(STAKE)} too`, 1300); voice.say(lines.fateFree(p.name)); }
-      else if (p) { banner('Kapalaran!', null, 950); voice.say(lines.fate(p.name)); }
+      if (p && firstUp(state)) { banner('Free roll!', `${p.name} keeps the ${peso(STAKE)} too`, 1300); voice.say(take('free:' + p.id, () => lines.fateFree(p.name))); }
+      else if (p) { banner('Kapalaran!', null, 950); voice.say(take('fate:' + p.id, () => lines.fate(p.name))); }
       go({ name: 'roll', id: el.dataset.id });
     },
     keep(el) {
@@ -2791,7 +3155,7 @@
       if (!commit(s => Object.assign(s.players.find(x => x.id === id), { status: 'kept', total: STAKE, at: Date.now(), r: RULES }))) return;
       banner('Pera!', `RJ hands ${p.name} ${peso(STAKE)}`, 2000);
       bell(659.25, 0, 0.4, 0.15); bell(783.99, 0.12, 0.5, 0.15);
-      voice.say(lines.pera(p.name));
+      voice.say(take('pera:' + id, () => lines.pera(p.name)));
       ui.fresh = { id, at: 0 };
       go({ name: 'home' }, true);
     },
@@ -2819,7 +3183,7 @@
         if (wheel) q.wheel = wheel; else delete q.wheel;
         if (bonus) q.bonus = bonus; else delete q.bonus;
       });
-      if (saved) playRoll(player(p.id), 0);
+      if (saved) { const q = player(p.id); uncue(q.id); cueTurn(q); playRoll(q, 0); }
     },
     redo(el) {
       const id = el.dataset.id;
@@ -2915,6 +3279,7 @@
   }
   function arm(el) {
     $app.querySelectorAll('.armed').forEach(disarm);
+    if (el.dataset.action === 'keep') { const q = player(el.dataset.id); if (q) cue('pera:' + q.id, () => lines.pera(q.name)); }     // "final answer?" is asked: have the reply ready
     el._label = el.innerHTML;
     el.classList.add('armed');
     el.textContent = el.dataset.confirm;
@@ -2935,6 +3300,18 @@
   });
   $app.addEventListener('submit', e => {
     if (e.target.id === 'add-form') { e.preventDefault(); addPlayer(); }
+    if (e.target.id === 'ai-form') {
+      e.preventDefault();
+      const k = ((document.getElementById('ai-key') || {}).value || '').trim();
+      if (k.length < 20 || /\s/.test(k)) { ui.aiNote = 'That does not look like a whole key. Copy it again from ElevenLabs.'; render(); return; }
+      ui.aiNote = ''; ui.aiDraft = '';
+      ai.setKey(k);
+    }
+  });
+  $app.addEventListener('input', e => { if (e.target.id === 'ai-key') ui.aiDraft = e.target.value; });
+  $app.addEventListener('change', e => {
+    if (e.target.id === 'ai-voice') { ai.setVoice(e.target.value); voice.stop(); render(); }
+    if (e.target.id === 'ai-model') { ai.setModel(e.target.value); voice.stop(); render(); }
   });
   $app.addEventListener('toggle', e => {
     const c = e.target.classList;
@@ -2965,7 +3342,9 @@
   } else {
     link.onMessage(fromPhone);
     link.onStatus(phoneLinkChanged);
+    ai.onChange(() => { if (route.name === 'home' && !busy) render(); });
     render();
+    ai.connect();
     if (hasHost) connect();
     voice.init();
     if (canLink && store.get(LS_LINK) === 'on') startPhoneLink();

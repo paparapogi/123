@@ -74,6 +74,29 @@ Tagalog as written. Every line always appears as text on screen.
 In the script, whole Tagalog sentences are wrapped in `[tl]...[/tl]` so a Filipino voice can take
 them; the marks never show in the captions.
 
+**AI voice (optional).** On the game's own web address (not inside Claude), Host tools offers a
+third announcer: **AI voice (ElevenLabs)**. It reads every line, names and amounts included, in a
+natural voice that handles Tagalog.
+
+1. Make an account at elevenlabs.io and create an API key (Developers, then API keys). If the key
+   can be restricted, allow Text to Speech, and reading voices, models and the user account; a
+   credit limit on the key is a sensible extra.
+2. In Host tools, tap **AI voice (ElevenLabs)**, paste the key and save. The key is stored in
+   that browser only. It is never written to the saved game or to this repository, and it is sent
+   nowhere except ElevenLabs.
+3. Pick a voice and a model, and tap **Test the voice**. Voices marked "Filipino" are ones
+   ElevenLabs lists as verified for Filipino. On ElevenLabs' free plan only its built-in voices
+   work this way; voices added from its Voice Library need a paid plan.
+4. Tap **Get the show ready** before the party. It fetches the intro and the other fixed lines
+   (about 2,000 characters) so they play without waiting on the internet.
+
+How it behaves: each line is fetched once and then kept on the device, so replaying it costs
+nothing. Lines the game can see coming are fetched early (the call-up while the name wheel is
+still turning, the result the moment the dice are thrown). A full show reads roughly 5,000 to
+6,000 characters. If a line can't be fetched within a few seconds, or the account runs out of
+credits, the device's own voice reads it instead and Host tools says why. When the AI voice is in
+use the credits list ElevenLabs as the announcer's voice.
+
 ## The dice phone
 
 A second phone can be the player's controller, so the big screen only has to show the action.
@@ -110,7 +133,7 @@ internet. If the link drops, the phone keeps retrying and the dice can always be
 big screen.
 
 On this address the record is saved in the big screen's browser, and the announcer uses the
-device's own voice (a Filipino one if installed).
+device's own voice (a Filipino one if installed) or the AI voice described above.
 
 ## Files
 
