@@ -62,6 +62,8 @@ async function open(browser, opts = {}) {
     api.used += (body.text || '').length;
     return route.fulfill({ status: 200, headers: Object.assign({ 'content-type': 'audio/mpeg' }, cors), body: wav() });
   });
+  // every recorded clip is in the voice folder: the AI voice must still fetch and read every line itself
+  await ctx.route('**/voice/*.{mp3,wav,m4a}', route => route.fulfill({ status: 200, headers: { 'content-type': 'audio/wav' }, body: wav() }));
   await page.addInitScript(([v, host]) => {
     if (!localStorage.getItem('pamasko-dice:game')) { localStorage.setItem('pamasko-dice:game', v); localStorage.setItem('pamasko-dice:intro-seen', '1'); }
     window.__said = []; window.__played = 0; window.__forced = [];

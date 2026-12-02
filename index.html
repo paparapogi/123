@@ -2455,7 +2455,7 @@
   /** Lines that are certain to be read and never change: worth fetching before the family sits down. */
   function fixedLines() {
     const sure = surpriseBeats({ name: '' }).filter((b, i) => i === 1 || i === 3).map(b => b.vo);
-    return introBeats().map(b => b.vo).concat(PICK_OPEN.first, PICK_OPEN.next, sure, [lines.oneMore(), lines.goodbye(), lines.sample()]).filter(t => !rec.clipsFor(t));      // a line that has a recorded clip needs no fetching
+    return introBeats().map(b => b.vo).concat(PICK_OPEN.first, PICK_OPEN.next, sure, [lines.oneMore(), lines.goodbye(), lines.sample()]).filter(t => !(voice.kind() === 'rec' && rec.clipsFor(t)));      // only when the recorded voice announces does a line with a clip need no fetching
   }
 
   function startIntro() {
