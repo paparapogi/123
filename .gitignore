@@ -1,0 +1,10 @@
+node_modules/
+package-lock.json
+
+# Screenshots and scratch files the checks write
+tests/out/
+
+# Private working files: the recording script (it has the family's names in it), downloads waiting to be renamed
+local/
+
+.DS_Store

@@ -146,6 +146,24 @@ big screen.
 On this address the record is saved in the big screen's browser, and the announcer uses the
 device's own voice (a Filipino one if installed) or the AI voice described above.
 
+## Working on it on your own computer
+
+With [Node.js](https://nodejs.org) installed, in this folder:
+
+```
+npm install                       # once (then, to run the checks: npx playwright install chromium)
+npm start                         # builds index.html and serves the game at http://localhost:8000/
+npm test                          # runs every check: about 15 minutes
+```
+
+Use that local address rather than opening `index.html` as a file. The game there is a separate
+copy with its own saved names, like any other browser. The dice phone cannot be tried this way,
+because a phone only shares its motion sensors with a secure (https) address; use the GitHub Pages
+address for that.
+
+Private working files, such as the recording script with the family's names in it, belong in a
+`local/` folder, which git ignores.
+
 ## Files
 
 - `pamasko-dice.html` is the game. It is the source for the published Claude artifact, where the
@@ -156,6 +174,9 @@ device's own voice (a Filipino one if installed) or the AI voice described above
   refresh for a local file.
 - `build.mjs` regenerates `index.html` after editing `pamasko-dice.html`: `node build.mjs`.
 - `voice/` holds the sound files for the recorded voice.
+- `serve.mjs` is the small local web server behind `npm start`.
+- `tests/` are the browser checks behind `npm test`. They use made-up names.
+- `CLAUDE.md` is a short brief for a Claude Code session working in this folder.
 
 The amounts, the wheel and the intro script are near the top of the script in `pamasko-dice.html`
 (`STAKE`, `DICE`, `WHEEL`, `introBeats`, `lines`). Each die needs exactly six sides.
