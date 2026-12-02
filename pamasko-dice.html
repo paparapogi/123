@@ -278,6 +278,8 @@
   .manage .m-acts, .danger, .voice-pick { display: flex; flex-wrap: wrap; gap: .5rem; }
   .voice-box { display: flex; flex-direction: column; gap: .7rem; }
   .ai-box { display: flex; flex-direction: column; gap: .7rem; padding: .9rem 1rem; border: 1px solid var(--line); border-radius: 1rem; }
+  .sheet { width: 100%; min-height: 12rem; padding: .7rem .9rem; border: 2px solid var(--line-strong); border-radius: .9rem; background: #0f1a17; color: var(--ivory);
+    font: 500 .82rem/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; overflow: auto; resize: vertical; tab-size: 22; }
   .ai-row { display: flex; align-items: center; gap: .7rem; }
   .ai-row label { flex: none; width: 3.6rem; font-weight: 800; color: var(--muted); }
   .ai-row select { flex: 1; min-width: 0; min-height: 3rem; padding: .4rem .8rem; border: 2px solid var(--line-strong); border-radius: .9rem; background: #0f1a17; color: var(--ivory); font: inherit; }
@@ -1048,6 +1050,73 @@
   };
   const buzz = ms => { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* not available */ } };
 
+  /* ================= Recorded voice: the script =================
+     A third way to announce the show: sound files made ahead of time, in any voice tool, one per
+     sentence. To keep that a fixed list, the recorded voice says a name as its own clip ("Tita Ana!")
+     and never says an amount: the number is on the screen. Each clip's file name ends in a mark made
+     from its words, so a clip can only ever be played for exactly the sentence it was recorded from. */
+  const mark = text => { let h = 0x811c9dc5; for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(16).padStart(8, '0'); };
+  const sayable = text => untag(text).replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim();
+  const clipId = (tag, text) => `${tag}-${mark(sayable(text))}`;
+  const recOf = new Map();       // a line as written -> the clips that say it
+  /** Note how a line is said in the recorded voice: one [tag, sentence] per clip. Gives the line back. */
+  function R(line, ...clips) { recOf.set(line, clips.map(([tag, text]) => ({ id: clipId(tag, text), text: sayable(text) }))); return line; }
+  const nameClip = n => ['name', `${n}!`];
+  const SAY = {
+    pickA: ['Who goes first? Spin the wheel.', 'Let’s find our first player. Spin it!'],
+    pickB: ['Who’s next? Spin the wheel.', 'Let’s see who’s up next. Spin it!', 'Next player. The wheel decides.'],
+    ask: ['Pera... o kapalaran?', 'Come on down! Pera... o kapalaran?', 'One question. Pera... o kapalaran?'],
+    askFirst: ['You go first. So for you, no question. Pera... AT kapalaran! Keep the three hundred, and roll for free.',
+      'You go first! And the first player gets both. Pera... AT kapalaran! The three hundred is yours. Now roll.'],
+    pera: ['Pera! Smart. Boring... but smart. RJ, three hundred pesos, please.', 'Takes the money and runs! Three hundred pesos. RJ, pay up.', 'Pera it is. Three hundred pesos, safe and sound. Wise choice.'],
+    fate: ['Kapalaran! Brave. Let’s see what fate thinks.', 'Kapalaran! Give those dice a good shake.', 'Kapalaran it is! No take-backs now.'],
+    free: ['A free roll. Nothing to lose. Give those dice a good shake.', 'Free roll! No pressure at all. Okay... a little pressure.'],
+    star: ['One thousand pesos! RJ... are you okay?', 'The thousand! Somebody check on RJ’s wallet.'],
+    x2: ['Times two! Double!', 'The last die says times two. Doubled!'],
+    x3: ['Times three! Triple!', 'Times three on the last die!'],
+    zero: ['Ooh. The last die says zero. We still love you.', 'Zero on the last die. It’s the thought that counts.'],
+    good: ['Not bad at all!', 'That’s a very respectable roll.'],
+    fair: ['Enough for merienda.', 'Could be worse.'],
+    low: ['Well... kapalaran has spoken.', 'Don’t spend it all in one place.'],
+    plus: ['Plus the three hundred you already had!'],
+    wheelOpen: ['Roulette! Step up and spin the wheel.', 'It’s the roulette! Only good things on this wheel. Spin it!'],
+    bag: ['Jackpot! The Mystery Bag! Nobody knows what’s inside... except RJ.'],
+    x4: ['Times four!'],
+    x5: ['Times five!'],
+    w500: ['Five hundred pesos from the wheel!'],
+    w1000: ['One thousand pesos from the wheel!'],
+    again: ['Spin again! That one comes off the wheel. One more time.', 'Spin again! Lucky you. Give it another go.'],
+    reroll: ['Roll again! All three dice, one more time. Whatever lands now is yours.', 'Roll again! Pick up the dice. This next roll is the one that counts.'],
+    first: ['Come on down! You are first. One question. Pera... o kapalaran?'],
+    wait: ['But wait. Don’t answer yet.'],
+    news: ['RJ has a surprise. You are our very first player tonight. And the first player... gets both.'],
+    both: ['Pera... AT kapalaran! Keep the three hundred. And roll for free. Everybody else... you should have gone first.'],
+    offer: ['You can keep your winnings... or trade them for this Mystery Bag. Nobody knows what’s inside. Pera... o Mystery Bag?'],
+    oneMore: ['And one more thing. Nobody won the roulette jackpot tonight... so that Mystery Bag is still on the table.'],
+    tookBag: ['The bag! Brave. Nobody knows what’s inside... except RJ. Good luck.'],
+    keptCash: ['Keeps the cash. Fair enough.'],
+    goodbye: ['And now... that really is our show. Maligayang Pasko, Rivera family!'],
+    end: ['And that is our show, everybody! But before we go... tonight’s big winner is...', 'From all of us at Rivera Royale... Maligayang Pasko! Good night, everybody!', 'But wait.',
+      'Did you really think RJ was done? There is one more thing.', 'Somebody in this room had the worst luck of the night. The lowest roll. The saddest dice.', 'The lowest roll of the night belongs to...'],
+    gave: ['Tonight, RJ gave away a lot of pesos. Please clap. He will be eating instant noodles until February.'],
+    tie: ['A tie! One die each. The lowest roll steps into the spotlight.'],
+    sample: ['Mga Tito, mga Tita! Welcome to Rivera Royale. Pera... o kapalaran?'],
+  };
+  Object.keys(SAY).forEach(tag => SAY[tag].forEach((t, i) => R(t, [tag + (i + 1), t])));       // each of these sentences is also a line in its own right
+  /** One of several ways of saying a line. `live` holds the full sentences, for a live voice; the recorded
+      voice says the name, when one is given, and then the matching sentence from SAY[tag]. */
+  function vary(tag, n, live) {
+    const k = Math.floor(Math.random() * live.length);
+    return R(live[k], ...(n ? [nameClip(n)] : []), [tag + (k + 1), SAY[tag][k]]);
+  }
+  /** Two lines said as one. */
+  function join(a, b) {
+    if (!b) return a;
+    const ca = recOf.get(a), cb = recOf.get(b);
+    if (ca && cb) recOf.set(a + b, ca.concat(cb));
+    return a + b;
+  }
+
   /* ================= The AI voice =================
      An optional, more natural announcer: ElevenLabs, called straight from this browser with the
      host's own API key. The key is kept in this browser only and is sent nowhere but ElevenLabs.
@@ -1273,9 +1342,67 @@
     };
   })();
 
+  /* ================= Recorded voice: the clips =================
+     The sound files live in the site's voice/ folder (mp3, wav or m4a), named as the recording script
+     says. They are plain files on the same site: no key, no other service, nothing to pay on the night. */
+  const rec = (() => {
+    const available = !hasHost && typeof window.fetch === 'function';
+    const EXT = ['mp3', 'wav', 'm4a'];
+    const have = new Map(), loading = new Map();      // clip -> its bytes, or null when it isn't there; clip -> the look-up in flight
+    let wanted = [], state = 'idle', changed = () => {};
+    function load(id) {
+      if (!loading.has(id)) loading.set(id, (async () => {
+        let bytes = null;
+        for (const ext of EXT) {
+          try {
+            const res = await window.fetch(`voice/${id}.${ext}`, { cache: 'no-cache' });
+            const type = (res.headers.get('content-type') || '').toLowerCase();
+            if (res.ok && !/^text\/|html|json/.test(type)) { const b = await res.arrayBuffer(); if (b.byteLength > 200) { bytes = b; break; } }
+          } catch (e) { /* not there */ }
+        }
+        have.set(id, bytes);
+        return bytes;
+      })());
+      return loading.get(id);
+    }
+    /** Look in the voice folder for every clip on the list. */
+    async function check(list) {
+      if (!available) return;
+      wanted = list; state = 'checking'; changed();
+      loading.clear();                              // look afresh: files may have been added since
+      const ids = list.map(c => c.id);
+      let next = 0;
+      await Promise.all(Array.from({ length: 6 }, async () => { while (next < ids.length) await load(ids[next++]); }));
+      state = 'done'; changed();
+    }
+    /** The clips that say a line, or null if a sentence of it has no clip. A missing name is simply left out. */
+    function clipsFor(line) {
+      const list = recOf.get(line);
+      if (!available || !list || !list.length) return null;
+      const out = [];
+      for (const c of list) {
+        if (!have.has(c.id)) load(c.id);            // not looked for yet: it may be there the next time
+        const bytes = have.get(c.id);
+        if (bytes) out.push({ id: c.id, bytes });
+        else if (!/^name-/.test(c.id)) return null;
+      }
+      return out.length ? out : null;
+    }
+    return {
+      available, check, clipsFor,
+      on: () => available && wanted.some(c => have.get(c.id)),
+      state: () => state,
+      wanted: () => wanted,
+      found: () => wanted.filter(c => have.get(c.id)).length,
+      missing: () => wanted.filter(c => !have.get(c.id)),
+      drop(id) { have.set(id, null); },             // a file that would not play
+      onChange(fn) { changed = fn; },
+    };
+  })();
+
   /* ================= The announcer =================
-     Lines are spoken by a Claude voice, by the device's own voice or by the AI voice, whichever the
-     host picks and the page is allowed. Every line is also on screen, so the show works in silence.
+     Lines are spoken by a Claude voice, by the device's own voice, by the AI voice or from recorded
+     clips, whichever the host picks and the page is allowed. Every line is also on screen, so the show works in silence.
      Whole Tagalog sentences are marked [tl]...[/tl] so a Filipino voice can take them. */
   const voice = (() => {
     const NAMES = ['buttery', 'airy', 'glassy', 'rounded'];
@@ -1283,11 +1410,11 @@
     let tts = null, filCode = '', blocked = false, quietUntil = 0, talking = false, lineHandler = null, reading = 0;
     let enVoice = null, filVoice = null;
     let name = NAMES.includes(store.get(LS_VOICE)) ? store.get(LS_VOICE) : NAMES[0];
-    let source = ['device', 'ai'].includes(store.get(LS_SOURCE)) ? store.get(LS_SOURCE) : 'claude';
+    let source = ['device', 'ai', 'rec'].includes(store.get(LS_SOURCE)) ? store.get(LS_SOURCE) : 'claude';
     let synth = null;
     try { synth = window.speechSynthesis || null; } catch (e) { synth = null; }
     const hasDevice = () => !!synth && typeof window.SpeechSynthesisUtterance === 'function';
-    const kind = () => (source === 'ai' && ai.on() ? 'ai' : source === 'device' && hasDevice() ? 'device' : tts ? 'claude' : hasDevice() ? 'device' : 'none');
+    const kind = () => (source === 'rec' && rec.on() ? 'rec' : source === 'ai' && ai.on() ? 'ai' : source === 'device' && hasDevice() ? 'device' : tts ? 'claude' : hasDevice() ? 'device' : 'none');
 
     const parts = text => text.split(/\[tl\]|\[\/tl\]/).map((t, i) => ({ text: t.trim(), tl: i % 2 === 1 })).filter(p => p.text);
     const tidy = text => untag(text).replace(/₱([\d,]+)/g, '$1 pesos').replace(/[‘’]/g, "'").replace(/[“”]/g, '');
@@ -1372,12 +1499,33 @@
       return hasDevice() ? deviceSay(text, onStart) : false;
     }
 
+    // One line in the recorded voice: its clips, one after another. A line that has no clip (an amount, say,
+    // or a sentence not recorded yet) goes to the next best voice.
+    async function recSay(text, mine, onStart, patience) {
+      const clips = rec.clipsFor(text);
+      if (clips) {
+        let begun = false;
+        setTalking(true);
+        for (let i = 0; i < clips.length && reading === mine; i++) {
+          const ok = await ai.play(clips[i].bytes, begun ? null : () => { begun = true; if (onStart) onStart(); }, () => reading === mine);
+          if (reading !== mine) break;
+          if (!ok) rec.drop(clips[i].id);          // a file that won't play counts as missing from now on
+          else if (i < clips.length - 1) await waitMs(90);
+        }
+        if (reading !== mine) return false;
+        setTalking(false);
+        if (begun) return true;
+      }
+      return ai.on() ? aiSay(text, mine, onStart, patience) : hasDevice() ? deviceSay(text, onStart) : false;
+    }
+
     /** Say one line now, replacing anything being said. Resolves true if it was spoken to the end. */
     function say(text) {
       if (!ready()) return Promise.resolve(false);
       reading += 1;
       lineHandler = null;
       ai.halt();
+      if (kind() === 'rec') { try { if (synth) synth.cancel(); } catch (e) { /* nothing to cancel */ } return recSay(text, reading, null, 6000); }
       if (kind() === 'ai') { try { if (synth) synth.cancel(); } catch (e) { /* nothing to cancel */ } return aiSay(text, reading, null, 6000); }
       if (kind() === 'claude') return tts.speak(claudeLines(text), { voice: name, rate: RATE }).then(() => true, e => { failed(e); return false; });
       try { synth.cancel(); } catch (e) { /* nothing to cancel */ }
@@ -1389,6 +1537,18 @@
       if (!ready()) return Promise.resolve(false);
       const mine = ++reading;
       ai.halt();
+      if (kind() === 'rec') {
+        try { if (synth) synth.cancel(); } catch (e) { /* nothing to cancel */ }
+        if (ai.on()) texts.forEach(t => { if (!rec.clipsFor(t)) ai.clip(t); });       // lines with no clip: have the AI voice ready for them
+        return (async () => {
+          let ok = true;
+          for (let i = 0; i < texts.length && ok && reading === mine; i++) {
+            ok = await recSay(texts[i], mine, () => { if (reading === mine) onLine(i); }, i ? 9000 : 12000);
+            if (ok && i < texts.length - 1) await waitMs(320);
+          }
+          return ok && reading === mine;
+        })();
+      }
       if (kind() === 'ai') {
         try { if (synth) synth.cancel(); } catch (e) { /* nothing to cancel */ }
         texts.forEach(t => ai.clip(t));           // all of them are fetched in the background, in order, while the first ones play
@@ -1425,12 +1585,16 @@
 
     return {
       init, say, script, stop, guess, NAMES, kind,
-      sources: () => [tts ? 'claude' : '', hasDevice() ? 'device' : '', ai.available ? 'ai' : ''].filter(Boolean),
-      setSource(k) { source = k === 'device' ? 'device' : k === 'ai' ? 'ai' : 'claude'; store.set(LS_SOURCE, source); stop(); },
+      sources: () => [tts ? 'claude' : '', hasDevice() ? 'device' : '', ai.available ? 'ai' : '', rec.available ? 'rec' : ''].filter(Boolean),
+      setSource(k) { source = ['device', 'ai', 'rec'].includes(k) ? k : 'claude'; store.set(LS_SOURCE, source); stop(); },
       /** The voice the host chose, even while it is still being set up. */
-      picked: () => (source === 'ai' && ai.available ? 'ai' : kind()),
+      picked: () => (source === 'rec' && rec.available ? 'rec' : source === 'ai' && ai.available ? 'ai' : kind()),
       /** A line that will be wanted in a moment: the AI voice fetches it now so it can answer on the beat. */
-      prime(text) { if (ready() && kind() === 'ai') ai.clip(text); },
+      prime(text) {
+        if (!ready()) return;
+        const k = kind();
+        if (k === 'ai' || (k === 'rec' && ai.on() && !rec.clipsFor(text))) ai.clip(text);
+      },
       hasFilipino: () => !!filVoice,
       blocked: () => blocked,
       talking: () => talking,
@@ -1439,6 +1603,7 @@
       describe() {
         if (blocked) return 'Reading aloud is switched off for this page. Turn it back on in the page’s Permissions menu.';
         const k = kind();
+        if (k === 'rec') return `Recorded clips announce the show. A line that has no clip is read by ${ai.on() ? 'the AI voice' : 'this device’s voice'}.`;
         if (k === 'ai') return `The AI voice (${ai.voiceName()}) announces the show. If a line can’t be fetched in time, this device’s voice reads it.`;
         if (k === 'claude') return filCode
           ? 'A Claude voice announces the show, and its Filipino voice reads the Tagalog sentences.'
@@ -1452,46 +1617,45 @@
   })();
 
   // What the announcer says. Short, warm, a little cheeky.
-  const PICK_OPEN = {
-    first: ['Who goes first? Spin the wheel.', 'Let’s find our first player. Spin it!'],
-    next: ['Who’s next? Spin the wheel.', 'Let’s see who’s up next. Spin it!', 'Next player. The wheel decides.'],
-  };
+  const PICK_OPEN = { first: SAY.pickA, next: SAY.pickB };
+  // Each line is written in full for a live voice. `vary` and `R` also note which recorded clips say it.
   const lines = {
     pickOpen: first => oneOf(first ? PICK_OPEN.first : PICK_OPEN.next),
-    turnFirst: n => oneOf([`${n}! You go first. So for you, no question. Pera... AT kapalaran! Keep the three hundred, and roll for free.`,
+    turnFirst: n => vary('askFirst', n, [`${n}! You go first. So for you, no question. Pera... AT kapalaran! Keep the three hundred, and roll for free.`,
       `${n} goes first! And the first player gets both. Pera... AT kapalaran! The three hundred is yours. Now roll.`]),
-    fateFree: n => oneOf([`A free roll for ${n}. Nothing to lose. Give those dice a good shake.`, `Free roll! No pressure at all, ${n}. Okay... a little pressure.`]),
-    plus: p => (p.bonus ? ` Plus the ${num(p.bonus)} you already had. That's ${num(p.total)} pesos in all!` : ''),
-    turn: n => oneOf([`${n}! Pera... o kapalaran?`, `${n}, come on down! Pera... o kapalaran?`, `Next up, ${n}. One question. Pera... o kapalaran?`]),
-    pera: n => oneOf([`Pera! Smart. Boring... but smart. RJ, three hundred pesos for ${n}, please.`, `${n} takes the money and runs! Three hundred pesos. RJ, pay up.`, `Pera it is. Three hundred pesos, safe and sound. Wise choice, ${n}.`]),
-    fate: n => oneOf([`Kapalaran! Brave. Let's see what fate thinks of ${n}.`, `Kapalaran! Give those dice a good shake, ${n}.`, `Kapalaran it is! No take-backs now.`]),
-    result: p => lines.rolled(p) + lines.plus(p),
-    wheel: p => lines.wheeled(p) + lines.plus(p),
+    fateFree: n => vary('free', null, [`A free roll for ${n}. Nothing to lose. Give those dice a good shake.`, `Free roll! No pressure at all, ${n}. Okay... a little pressure.`]),
+    plus: p => (p.bonus ? R(` Plus the ${num(p.bonus)} you already had. That's ${num(p.total)} pesos in all!`, ['plus1', SAY.plus[0]]) : ''),
+    turn: n => vary('ask', n, [`${n}! Pera... o kapalaran?`, `${n}, come on down! Pera... o kapalaran?`, `Next up, ${n}. One question. Pera... o kapalaran?`]),
+    pera: n => vary('pera', null, [`Pera! Smart. Boring... but smart. RJ, three hundred pesos for ${n}, please.`, `${n} takes the money and runs! Three hundred pesos. RJ, pay up.`, `Pera it is. Three hundred pesos, safe and sound. Wise choice, ${n}.`]),
+    fate: n => vary('fate', null, [`Kapalaran! Brave. Let's see what fate thinks of ${n}.`, `Kapalaran! Give those dice a good shake, ${n}.`, `Kapalaran it is! No take-backs now.`]),
+    result: p => join(lines.rolled(p), lines.plus(p)),
+    wheel: p => join(lines.wheeled(p), lines.plus(p)),
     rolled(p) {
       const n = p.name, pay = rollPay(p), t = num(pay);
-      if (isStar(p, 2)) return oneOf([`One thousand pesos! ${n} takes home ${t} pesos! RJ... are you okay?`, `The thousand! ${t} pesos for ${n}! Somebody check on RJ's wallet.`]);
-      if (timesOf(p.dice[2]) === 2) return oneOf([`Times two! Double! ${t} pesos for ${n}.`, `The last die says times two. ${n} doubles up to ${t} pesos!`]);
-      if (timesOf(p.dice[2])) return oneOf([`Times three! Triple! ${t} pesos for ${n}!`, `Times three on the last die! ${n} takes home ${t} pesos!`]);
-      if (p.dice[2] === 0) return oneOf([`Ooh. The last die says zero. ${t} pesos for ${n}. We still love you.`, `Zero on the last die. ${n} takes home ${t} pesos. It's the thought that counts.`]);
-      if (pay >= 200) return oneOf([`${t} pesos! Not bad at all, ${n}.`, `${t} pesos for ${n}. That's a very respectable roll.`]);
-      if (pay >= 130) return oneOf([`${t} pesos for ${n}. Enough for merienda.`, `${n} takes home ${t} pesos. Could be worse.`]);
-      return oneOf([`${t} pesos. Well... kapalaran has spoken, ${n}.`, `${n} takes home ${t} pesos. Don't spend it all in one place.`]);
+      if (isStar(p, 2)) return vary('star', null, [`One thousand pesos! ${n} takes home ${t} pesos! RJ... are you okay?`, `The thousand! ${t} pesos for ${n}! Somebody check on RJ's wallet.`]);
+      if (timesOf(p.dice[2]) === 2) return vary('x2', null, [`Times two! Double! ${t} pesos for ${n}.`, `The last die says times two. ${n} doubles up to ${t} pesos!`]);
+      if (timesOf(p.dice[2])) return vary('x3', null, [`Times three! Triple! ${t} pesos for ${n}!`, `Times three on the last die! ${n} takes home ${t} pesos!`]);
+      if (p.dice[2] === 0) return vary('zero', null, [`Ooh. The last die says zero. ${t} pesos for ${n}. We still love you.`, `Zero on the last die. ${n} takes home ${t} pesos. It's the thought that counts.`]);
+      if (pay >= 200) return vary('good', null, [`${t} pesos! Not bad at all, ${n}.`, `${t} pesos for ${n}. That's a very respectable roll.`]);
+      if (pay >= 130) return vary('fair', null, [`${t} pesos for ${n}. Enough for merienda.`, `${n} takes home ${t} pesos. Could be worse.`]);
+      return vary('low', null, [`${t} pesos. Well... kapalaran has spoken, ${n}.`, `${n} takes home ${t} pesos. Don't spend it all in one place.`]);
     },
-    wheelOpen: n => oneOf([`Roulette! ${n}, step up and spin the wheel.`, `It's the roulette! Only good things on this wheel. Spin it, ${n}.`]),
+    wheelOpen: n => vary('wheelOpen', null, [`Roulette! ${n}, step up and spin the wheel.`, `It's the roulette! Only good things on this wheel. Spin it, ${n}.`]),
     wheeled(p) {
       const n = p.name, t = num(rollPay(p)), w = p.wheel.won, x = timesOf(w);
-      if (w === BAGWIN) return `Jackpot! ${n} wins the Mystery Bag! Nobody knows what's inside... except RJ.`;
-      if (x) return `Times ${['', '', 'two', 'three', 'four', 'five'][x] || x}! That makes ${t} pesos for ${n}!`;
-      return `${num(w)} pesos from the wheel! ${n} takes home ${t} pesos!`;
+      if (w === BAGWIN) return vary('bag', null, [`Jackpot! ${n} wins the Mystery Bag! Nobody knows what's inside... except RJ.`]);
+      const text = x ? `Times ${['', '', 'two', 'three', 'four', 'five'][x] || x}! That makes ${t} pesos for ${n}!` : `${num(w)} pesos from the wheel! ${n} takes home ${t} pesos!`;
+      const tag = x ? 'x' + x : 'w' + w;
+      return SAY[tag] ? vary(tag, null, [text]) : text;
     },
-    spinAgain: n => oneOf([`Spin again! That one comes off the wheel. One more time, ${n}.`, `Spin again! Lucky you, ${n}. Give it another go.`]),
-    rollAgain: n => oneOf([`Roll again! All three dice, one more time, ${n}. Whatever lands now is yours.`, `Roll again! Pick up the dice, ${n}. This next roll is the one that counts.`]),
-    lowest: (n, t) => `${n}. You can keep your ${num(t)} pesos... or trade them for this Mystery Bag. Nobody knows what's inside. Pera... o Mystery Bag?`,
-    oneMore: () => 'And one more thing. Nobody won the roulette jackpot tonight... so that Mystery Bag is still on the table.',
-    tookBag: n => `The bag! Brave. Nobody knows what's inside... except RJ. Good luck, ${n}.`,
-    keptCash: n => `${n} keeps the cash. Fair enough.`,
-    goodbye: () => 'And now... that really is our show. Maligayang Pasko, Rivera family!',
-    sample: () => 'Mga Tito, mga Tita! Welcome to Rivera Royale. Pera... o kapalaran?',      // a short one, for trying out AI voices
+    spinAgain: n => vary('again', null, [`Spin again! That one comes off the wheel. One more time, ${n}.`, `Spin again! Lucky you, ${n}. Give it another go.`]),
+    rollAgain: n => vary('reroll', null, [`Roll again! All three dice, one more time, ${n}. Whatever lands now is yours.`, `Roll again! Pick up the dice, ${n}. This next roll is the one that counts.`]),
+    lowest: (n, t) => R(`${n}. You can keep your ${num(t)} pesos... or trade them for this Mystery Bag. Nobody knows what's inside. Pera... o Mystery Bag?`, nameClip(n), ['offer1', SAY.offer[0]]),
+    oneMore: () => SAY.oneMore[0],
+    tookBag: n => vary('tookBag', null, [`The bag! Brave. Nobody knows what's inside... except RJ. Good luck, ${n}.`]),
+    keptCash: n => vary('keptCash', null, [`${n} keeps the cash. Fair enough.`]),
+    goodbye: () => SAY.goodbye[0],
+    sample: () => SAY.sample[0],      // a short one, for trying out a voice
     test: () => 'Mga Tito, mga Tita. Welcome to Rivera Royale! [tl]Si RJ, ang pinaka-poging pinsan at pamangkin ninyo, ay may inihandang simpleng palaro.[/tl] Pera... o kapalaran?',
   };
 
@@ -1592,7 +1756,7 @@
   /* ================= Views ================= */
   let route = { name: 'home' };
   let busy = false;              // an animation owns the screen; hold re-renders until it ends
-  const ui = { hostOpen: false, sidesOpen: false, addError: '', animRound: -1, enter: true, fresh: null, qr: '', pending: null, perkTold: false, tito: '', aiDraft: '', aiNote: '', aiPrep: null };
+  const ui = { hostOpen: false, sidesOpen: false, addError: '', animRound: -1, enter: true, fresh: null, qr: '', pending: null, perkTold: false, aiDraft: '', aiNote: '', aiPrep: null, recSheet: false };
   const canFull = !!(document.fullscreenEnabled && document.documentElement.requestFullscreen);
   let introSeen = store.get(LS_INTRO) === '1';
 
@@ -1778,7 +1942,7 @@
       </span></li>`;
     }).join('');
     const srcs = voice.sources();
-    const srcLabel = k => (k === 'claude' ? 'Claude voice' : k === 'ai' ? 'AI voice (ElevenLabs)' : voice.hasFilipino() ? 'This device’s Filipino voice' : 'This device’s voice');
+    const srcLabel = k => (k === 'claude' ? 'Claude voice' : k === 'ai' ? 'AI voice (ElevenLabs)' : k === 'rec' ? 'Recorded voice' : voice.hasFilipino() ? 'This device’s Filipino voice' : 'This device’s voice');
     const sourcePick = srcs.length > 1 && !voice.blocked()
       ? `<div class="voice-pick">${srcs.map(k => `<button class="btn quiet${k === voice.picked() ? ' on' : ''}" data-action="voice-source" data-source="${k}">${srcLabel(k)}</button>`).join('')}</div>` : '';
     const voices = voice.kind() === 'claude' && !voice.blocked()
@@ -1809,7 +1973,7 @@
           ${sourcePick}
           <p class="fine">${esc(voice.describe())}</p>
           ${voices}
-          ${voice.picked() === 'ai' ? aiBoxHTML() : ''}
+          ${voice.picked() === 'ai' ? aiBoxHTML() : voice.picked() === 'rec' ? recBoxHTML() : ''}
           <div class="danger">
             ${voice.kind() !== 'none' && !voice.blocked() ? '<button class="btn quiet" data-action="voice-test">Test the voice</button>' : ''}
             <button class="btn quiet" data-action="intro">Play the show intro</button>
@@ -2186,10 +2350,16 @@
     play(0);
   }
 
+  /** The intro, each line noted as one recorded clip. */
   function introBeats() {
+    const beats = introList();
+    beats.forEach((b, i) => { if (b.vo) R(b.vo, ['intro' + String(i + 1).padStart(2, '0'), b.vo]); });
+    return beats;
+  }
+  function introList() {
     const named = re => state.players.filter(p => re.test(p.name)).map(p => p.name);
     const lola = named(/^lola\b/i)[0], titos = named(/^tito\b/i);
-    const tito = titos.length ? (titos.includes(ui.tito) ? ui.tito : (ui.tito = oneOf(titos))) : 'Tito';     // the same Tito all evening, so a line fetched early is the line read
+    const tito = titos.length ? titos[0] : 'Tito';      // always the same Tito, so a line made ahead of time is the line that is read
     const showDice = `<div class="show-dice">${DICE.map((d, i) => dieHTML(i, null, 'tumble')).join('')}</div>`;
     const bill = `<div class="bill"><small>Pamasko</small>${peso(STAKE)}</div>`;
     return [
@@ -2227,12 +2397,12 @@
     const dice = `<div class="show-dice">${DICE.map((d, i) => dieHTML(i, null, 'tumble')).join('')}</div>`;
     return [
       { kicker: 'First up', big: `${n}: Pera o Kapalaran?`, art: `<div class="versus">${bill}<i>o</i>${dice}</div>`,
-        vo: `${n}, come on down! You are first. One question. Pera... o kapalaran?` },
-      { dark: true, cls: 'flicker', big: 'But wait…', sound: 'rumble', vo: 'But wait. Don’t answer yet.' },
+        vo: R(`${n}, come on down! You are first. One question. Pera... o kapalaran?`, ...(n ? [nameClip(n)] : []), ['first1', SAY.first[0]]) },
+      { dark: true, cls: 'flicker', big: 'But wait…', sound: 'rumble', vo: SAY.wait[0] },
       { dark: true, kicker: 'A surprise from RJ', big: 'The first player gets both', art: '<div class="medal">RJ</div>',
-        vo: `RJ has a surprise. ${n} is our very first player tonight. And the first player... gets both.` },
+        vo: R(`RJ has a surprise. ${n} is our very first player tonight. And the first player... gets both.`, ['news1', SAY.news[0]]) },
       { kicker: `${n} keeps the ${peso(STAKE)} and rolls for free`, big: 'Pera AT Kapalaran!', foil: true, art: `<div class="versus">${bill}<i>at</i>${dice}</div>`, sound: 'fanfare', party: true,
-        vo: 'Pera... AT kapalaran! Keep the three hundred. And roll for free. Everybody else... you should have gone first.' },
+        vo: SAY.both[0] },
     ];
   }
   function startSurprise(p) {
@@ -2243,10 +2413,41 @@
       cue('free:' + p.id, () => lines.fateFree(p.name));
     });
   }
+  /** Every clip the recorded voice can use with tonight's names, in the order of the show: [{ id, text }]. */
+  function allClips() {
+    const out = [], seen = new Set();
+    const add = c => { if (!seen.has(c.id)) { seen.add(c.id); out.push(c); } };
+    introBeats().forEach(b => (recOf.get(b.vo) || []).forEach(add));
+    state.players.forEach(p => { const [tag, text] = nameClip(p.name); add({ id: clipId(tag, text), text: sayable(text) }); });
+    Object.keys(SAY).forEach(tag => SAY[tag].forEach((t, i) => add({ id: clipId(tag + (i + 1), t), text: sayable(t) })));
+    return out;
+  }
+  /** Host tools for the recorded voice: how many clips are in the voice folder, and the script to record from. */
+  function recBoxHTML() {
+    const st = rec.state(), all = rec.wanted(), n = rec.found(), left = all.length - n;
+    const status = st === 'checking' ? 'Looking in the voice folder…'
+      : st !== 'done' ? ''
+      : !n ? `No clips found yet. Tonight’s script has ${all.length} of them.`
+      : !left ? `All ${n} clips are in the voice folder.`
+      : `${n} of ${all.length} clips are in the voice folder. The ${left} still missing ${left === 1 ? 'is' : 'are'} read by another voice until ${left === 1 ? 'it is' : 'they are'} added.`;
+    const todo = n && left ? rec.missing() : all;
+    return `<div class="ai-box">
+        <p class="fine">Clips made ahead of time in any voice tool: one sound file per sentence (mp3, wav or m4a), saved under the file name the script gives and put in the site’s <b>voice</b> folder. Names are their own clips, and amounts are shown, not spoken, so the script is a fixed list.</p>
+        <p class="fine" id="rec-status">${esc(status)}</p>
+        <div class="danger">
+          <button class="btn quiet" data-action="rec-sheet">${ui.recSheet ? 'Hide the recording script' : 'Show the recording script'}</button>
+          <button class="btn quiet" data-action="rec-check"${st === 'checking' ? ' disabled' : ''}>Look for clips again</button>
+        </div>
+        ${ui.recSheet ? `<p class="fine">${n && left ? 'The clips still to make' : 'Every clip'}: file name, then the words to record.</p>
+        <label class="sr" for="rec-script">Recording script</label>
+        <textarea id="rec-script" class="sheet" readonly rows="12" spellcheck="false">${esc(todo.map(c => `${c.id}\t${c.text}`).join('\n'))}</textarea>
+        <div class="danger"><button class="btn quiet" data-action="rec-copy">Copy the script</button></div>` : ''}
+      </div>`;
+  }
   /** Lines that are certain to be read and never change: worth fetching before the family sits down. */
   function fixedLines() {
     const sure = surpriseBeats({ name: '' }).filter((b, i) => i === 1 || i === 3).map(b => b.vo);
-    return introBeats().map(b => b.vo).concat(PICK_OPEN.first, PICK_OPEN.next, sure, [lines.oneMore(), lines.goodbye(), lines.sample()]);
+    return introBeats().map(b => b.vo).concat(PICK_OPEN.first, PICK_OPEN.next, sure, [lines.oneMore(), lines.goodbye(), lines.sample()]).filter(t => !rec.clipsFor(t));      // a line that has a recorded clip needs no fetching
   }
 
   function startIntro() {
@@ -2275,13 +2476,13 @@
       ${cr('Maligayang Pasko', String(new Date().getFullYear()))}</div></div>`;
     const beats = [
       { kicker: 'That’s the show', big: 'Tonight’s big winner is…', sound: 'drumroll', soundFor: 1800,
-        vo: 'And that is our show, everybody! But before we go... tonight’s big winner is...' },
+        vo: SAY.end[0] },
       { kicker: 'Tonight’s big winner', big: list(tops), foil: true, art: `<div class="winner">${CROWN}<span>${peso(topAmt)}</span></div>`, sound: 'fanfare', party: true,
-        vo: `${list(tops)}! With ${num(topAmt)} pesos!` },
+        vo: R(`${list(tops)}! With ${num(topAmt)} pesos!`, ...tops.map(nameClip)) },
       { kicker: 'Tonight RJ gave away', big: peso(given), foil: true, art: `<div class="fan">${bill}${bill}${bill}</div>`,
-        vo: `Tonight, RJ gave away ${num(given)} pesos. Please clap. He will be eating instant noodles until February.` },
+        vo: R(`Tonight, RJ gave away ${num(given)} pesos. Please clap. He will be eating instant noodles until February.`, ['gave1', SAY.gave[0]]) },
       { kicker: 'From all of us at Rivera Royale', big: 'Maligayang Pasko!', art: logoHTML(), sound: 'fanfare',
-        vo: 'From all of us at Rivera Royale... Maligayang Pasko! Good night, everybody!' },
+        vo: SAY.end[1] },
       { html: credits, hold: 16500, sound: 'jackpot' },
     ];
     const tied = f.pending ? f.pending.ids.map(player).filter(Boolean) : null;
@@ -2289,18 +2490,18 @@
     if (!low) return beats;       // nobody rolled, so there is nothing more to reveal
     beats.push(
       { dark: true, html: '<span></span>', hold: 3000, sound: 'none' },
-      { dark: true, cls: 'flicker', big: 'But wait…', sound: 'rumble', vo: 'But wait.' },
+      { dark: true, cls: 'flicker', big: 'But wait…', sound: 'rumble', vo: SAY.end[2] },
       { dark: true, kicker: 'Did you think RJ was done?', big: 'There’s one more.', foil: true, art: `<div class="bagbig">${ICON_BAG}</div>`,
-        vo: 'Did you really think RJ was done? There is one more thing.' },
+        vo: SAY.end[3] },
       { dark: true, kicker: 'Somebody in this room', big: 'Had the worst luck tonight.', art: `<div class="flats"><div class="flat zero"><span>${peso(0)}</span></div></div>`,
-        vo: 'Somebody in this room had the worst luck of the night. The lowest roll. The saddest dice.' },
+        vo: SAY.end[4] },
       { dark: true, kicker: 'The lowest roll of the night', big: 'Belongs to…', sound: 'drumroll', soundFor: 2400,
-        vo: 'The lowest roll of the night belongs to...' },
+        vo: SAY.end[5] },
       tied
         ? { dark: true, kicker: `${peso(low.total)} each`, big: 'It’s a tie!', foil: true, sound: 'fanfare',
-            vo: `A tie! ${list(tied.map(p => p.name))}, with ${num(low.total)} pesos each. One die each. The lowest roll steps into the spotlight.` }
+            vo: R(`A tie! ${list(tied.map(p => p.name))}, with ${num(low.total)} pesos each. One die each. The lowest roll steps into the spotlight.`, ['tie1', SAY.tie[0]]) }
         : { dark: true, kicker: peso(low.total), big: low.name, foil: true, sound: 'fanfare', party: true,
-            vo: `${low.name}! With ${num(low.total)} pesos.` }
+            vo: R(`${low.name}! With ${num(low.total)} pesos.`, nameClip(low.name)) }
     );
     return beats;
   }
@@ -3071,9 +3272,19 @@
     'voice-source'(el) {
       voice.setSource(el.dataset.source);
       render();
+      if (el.dataset.source === 'rec') { rec.check(allClips()); return; }       // it speaks once its clips have been found
       if (voice.kind() === el.dataset.source) voice.say(el.dataset.source === 'ai' ? lines.sample() : lines.test());     // an AI voice still being set up has nothing to say yet
     },
-    'voice-test'() { voice.say(voice.kind() === 'ai' ? lines.sample() : lines.test()); },
+    'voice-test'() { voice.say(voice.kind() === 'ai' || voice.kind() === 'rec' ? lines.sample() : lines.test()); },
+    'rec-check'() { rec.check(allClips()); },
+    'rec-sheet'() { ui.recSheet = !ui.recSheet; render(); },
+    'rec-copy'(el) {
+      const box = document.getElementById('rec-script');
+      if (!box) return;
+      box.focus(); box.select();
+      const done = () => { el.textContent = 'Copied'; setTimeout(() => { if (el.isConnected) el.textContent = 'Copy the script'; }, 1800); };
+      try { navigator.clipboard.writeText(box.value).then(done, () => {}); } catch (e) { /* the text is selected: copy it by hand */ }
+    },
     'ai-retry'() { ai.connect(); },
     'ai-forget'() { ai.forget(); ui.aiPrep = null; ui.aiDraft = ''; ui.aiNote = ''; },
     'ai-prepare'() {
@@ -3335,8 +3546,10 @@
     link.onMessage(fromPhone);
     link.onStatus(phoneLinkChanged);
     ai.onChange(() => { if (route.name === 'home' && !busy) render(); });
+    rec.onChange(() => { if (route.name === 'home' && !busy) render(); });
     render();
     ai.connect();
+    if (voice.picked() === 'rec') rec.check(allClips());
     if (hasHost) connect();
     voice.init();
     if (canLink && store.get(LS_LINK) === 'on') startPhoneLink();

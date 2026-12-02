@@ -97,6 +97,17 @@ still turning, the result the moment the dice are thrown). A full show reads rou
 credits, the device's own voice reads it instead and Host tools says why. When the AI voice is in
 use the credits list ElevenLabs as the announcer's voice.
 
+**Recorded voice (optional).** The fourth announcer plays sound files made ahead of time, in any
+voice tool or by a person, and needs no key or service on the night. Choose **Recorded voice**
+in Host tools and tap **Show the recording script**: each row is a file name and the words to
+record. Put the files in the `voice` folder (see `voice/README.md`) and tap **Look for clips
+again**.
+
+To keep the script a fixed list (85 clips for eleven names), the recorded voice says a name as
+its own clip and does not say amounts; the number is on the screen. A line with no clip, or a
+sentence not recorded yet, is read by the AI voice if a key is set, otherwise by the device's
+voice. A name with no clip is simply left out.
+
 ## The dice phone
 
 A second phone can be the player's controller, so the big screen only has to show the action.
@@ -144,6 +155,7 @@ device's own voice (a Filipino one if installed) or the AI voice described above
   than opening the file straight from disk: a browser may not keep the saved record across a
   refresh for a local file.
 - `build.mjs` regenerates `index.html` after editing `pamasko-dice.html`: `node build.mjs`.
+- `voice/` holds the sound files for the recorded voice.
 
 The amounts, the wheel and the intro script are near the top of the script in `pamasko-dice.html`
 (`STAKE`, `DICE`, `WHEEL`, `introBeats`, `lines`). Each die needs exactly six sides.
