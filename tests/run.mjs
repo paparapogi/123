@@ -19,7 +19,8 @@ let failed = 0;
 for (const [file, ...args] of todo) {
   const label = [file.replace(/\.js$/, ''), ...args].join(' ');
   const started = Date.now();
-  const run = spawnSync(process.execPath, [join(here, file), ...args], { encoding: 'utf8', timeout: 600000 });
+  // RIVERA_NO_VOICE: the local server hides the real voice folder, so a check sees only the clips it puts there itself
+  const run = spawnSync(process.execPath, [join(here, file), ...args], { encoding: 'utf8', timeout: 600000, env: { ...process.env, RIVERA_NO_VOICE: '1' } });
   const out = (run.stdout || '') + (run.stderr || '');
   const passes = (out.match(/^PASS\b/gm) || []).length;
   const ok = run.status === 0 && !run.error && !BAD.test(out) && passes > 0;

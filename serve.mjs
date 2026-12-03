@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url';
 
 const port = Number(process.argv[2]) || 8000;
 const root = resolve(process.argv[3] || fileURLToPath(new URL('.', import.meta.url)));
+// The checks set this so that every one of them starts from an empty voice folder, whatever clips the real one holds.
+const noVoice = process.env.RIVERA_NO_VOICE === '1';
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.md': 'text/markdown; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
@@ -22,6 +24,8 @@ const server = createServer(async (req, res) => {
   try {
     let rel = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
     if (rel.endsWith('/')) rel += 'index.html';
+    // An empty text answer, not a 404: the game reads it as "no clip here", and the browser logs no error for the checks to trip on.
+    if (noVoice && rel.startsWith('/voice/')) { res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }).end(''); return; }
     const file = normalize(join(root, rel));
     if (file !== root && !file.startsWith(root + sep)) { res.writeHead(403).end('Forbidden'); return; }      // nothing outside the folder
     if ((await stat(file)).isDirectory()) { res.writeHead(302, { Location: rel + '/' }).end(); return; }

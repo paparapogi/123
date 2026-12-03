@@ -39,7 +39,9 @@ const check = (name, ok, extra) => { results.push(ok); console.log((ok ? 'PASS '
   const call = await A.evaluate(() => window.__calls[0]);
   const rj = call.what.filter(l => /^b2/.test(l.id));
   check('Filipino on offer: RJ beat is split into an English line and a Tagalog line', rj.length === 2 && rj[0].language === 'en' && /RJ prepared something/.test(rj[0].text) && rj[1].language === 'fil' && /^Si RJ, ang pinaka-poging/.test(rj[1].text), JSON.stringify(rj));
-  check('every other beat stays one English line', call.what.filter(l => !/^b2/.test(l.id)).every(l => l.language === 'en') && call.what.length === 13);
+  const ulo = call.what.filter(l => /^b3/.test(l.id));
+  check('the lechon ulo beat is one Tagalog line', ulo.length === 1 && ulo[0].language === 'fil' && /^Gusto sanang magpa-lechon ulo/.test(ulo[0].text) && !/\[tl\]/.test(ulo[0].text), JSON.stringify(ulo));
+  check('every other beat stays one English line', call.what.filter(l => !/^b[23]/.test(l.id)).every(l => l.language === 'en') && call.what.length === 13);
   check('the show still walks through all 12 beats', await A.evaluate(() => localStorage.getItem('pamasko-dice:intro-seen') === '1'));
   await A.click('summary'); await A.waitForTimeout(200);
   check('host tools say the Filipino voice reads the Tagalog', /Filipino voice reads the Tagalog/.test(await A.locator('.voice-box .fine').innerText()));

@@ -1357,7 +1357,7 @@
     const available = !hasHost && typeof window.fetch === 'function';
     const EXT = ['mp3', 'wav', 'm4a'];
     const have = new Map(), loading = new Map();      // clip -> its bytes, or null when it isn't there; clip -> the look-up in flight
-    let wanted = [], state = 'idle', changed = () => {};
+    let wanted = [], state = 'idle', changed = () => {}, firstFound = null;
     function load(id) {
       if (!loading.has(id)) loading.set(id, (async () => {
         let bytes = null;
@@ -1369,19 +1369,26 @@
           } catch (e) { /* not there */ }
         }
         have.set(id, bytes);
+        if (bytes && firstFound) { const tell = firstFound; firstFound = null; tell(); }
         return bytes;
       })());
       return loading.get(id);
     }
-    /** Look in the voice folder for every clip on the list. */
-    async function check(list) {
+    /** Look in the voice folder for every clip on the list. A quiet look redraws nothing: the host has not asked for it. */
+    async function check(list, quiet) {
       if (!available) return;
-      wanted = list; state = 'checking'; changed();
+      wanted = list; state = 'checking'; if (!quiet) changed();
       loading.clear();                              // look afresh: files may have been added since
       const ids = list.map(c => c.id);
       let next = 0;
       await Promise.all(Array.from({ length: 6 }, async () => { while (next < ids.length) await load(ids[next++]); }));
-      state = 'done'; changed();
+      state = 'done'; if (!quiet) changed();
+    }
+    /** Resolves once every clip of a line has been looked for, so a line asked for early is not handed to another voice. */
+    function settle(line) {
+      const list = recOf.get(line);
+      if (!available || !list) return Promise.resolve();
+      return Promise.all(list.map(c => (have.has(c.id) ? null : load(c.id))));
     }
     /** The clips that say a line, or null if a sentence of it has no clip. A missing name is simply left out. */
     function clipsFor(line) {
@@ -1397,7 +1404,8 @@
       return out.length ? out : null;
     }
     return {
-      available, check, clipsFor,
+      available, check, clipsFor, settle,
+      onFound(fn) { firstFound = fn; },             // told once, when the first clip turns up
       on: () => available && wanted.some(c => have.get(c.id)),
       state: () => state,
       wanted: () => wanted,
@@ -1419,6 +1427,8 @@
     let enVoice = null, filVoice = null;
     let name = NAMES.includes(store.get(LS_VOICE)) ? store.get(LS_VOICE) : NAMES[0];
     let source = ['device', 'ai', 'rec'].includes(store.get(LS_SOURCE)) ? store.get(LS_SOURCE) : 'claude';
+    let chosen = !!store.get(LS_SOURCE);            // has the host picked a voice on this device?
+    let settling = null;                            // while the page first looks for recorded clips, a line waits a moment for the answer
     let synth = null;
     try { synth = window.speechSynthesis || null; } catch (e) { synth = null; }
     const hasDevice = () => !!synth && typeof window.SpeechSynthesisUtterance === 'function';
@@ -1510,6 +1520,8 @@
     // One line in the recorded voice: its clips, one after another. A line that has no clip (an amount, say,
     // or a sentence not recorded yet) goes to the next best voice.
     async function recSay(text, mine, onStart, patience) {
+      await Promise.race([rec.settle(text), waitMs(3000)]);      // clips still being looked for: give them a moment
+      if (reading !== mine) return false;
       const clips = rec.clipsFor(text);
       if (clips) {
         let begun = false;
@@ -1530,6 +1542,7 @@
     /** Say one line now, replacing anything being said. Resolves true if it was spoken to the end. */
     function say(text) {
       if (!ready()) return Promise.resolve(false);
+      if (settling) return settling.then(() => say(text));
       reading += 1;
       lineHandler = null;
       ai.halt();
@@ -1543,6 +1556,7 @@
     /** Read a list of lines in order, calling onLine(i) as each begins. Resolves true if all were spoken. */
     function script(texts, onLine) {
       if (!ready()) return Promise.resolve(false);
+      if (settling) return settling.then(() => script(texts, onLine));
       const mine = ++reading;
       ai.halt();
       if (kind() === 'rec') {
@@ -1594,7 +1608,12 @@
     return {
       init, say, script, stop, guess, NAMES, kind,
       sources: () => [tts ? 'claude' : '', hasDevice() ? 'device' : '', ai.available ? 'ai' : '', rec.available ? 'rec' : ''].filter(Boolean),
-      setSource(k) { source = ['device', 'ai', 'rec'].includes(k) ? k : 'claude'; store.set(LS_SOURCE, source); stop(); },
+      setSource(k) { source = ['device', 'ai', 'rec'].includes(k) ? k : 'claude'; chosen = true; store.set(LS_SOURCE, source); stop(); },
+      chosen: () => chosen,
+      /** Recorded clips are in the voice folder and the host has picked nothing: they announce the show. */
+      adoptRecorded() { if (!chosen) source = 'rec'; },
+      /** Hold the first lines, briefly, until it is known whether recorded clips are there. */
+      waitFor(known) { const hold = Promise.race([known, waitMs(2500)]).then(() => { if (settling === hold) settling = null; }); settling = hold; },
       /** The voice the host chose, even while it is still being set up. */
       picked: () => (source === 'rec' && rec.available ? 'rec' : source === 'ai' && ai.available ? 'ai' : kind()),
       /** A line that will be wanted in a moment: the AI voice fetches it now so it can answer on the beat. */
@@ -2366,7 +2385,7 @@
   }
   function introList() {
     const named = re => state.players.filter(p => re.test(p.name)).map(p => p.name);
-    const lola = named(/^lola\b/i)[0], titos = named(/^tito\b/i);
+    const lola = named(/^(lola|nanay)\b/i)[0], titos = named(/^tito\b/i);      // the grandmother, however the family lists her
     const tito = titos.length ? titos[0] : 'Tito';      // always the same Tito, so a line made ahead of time is the line that is read
     const showDice = `<div class="show-dice">${DICE.map((d, i) => dieHTML(i, null, 'tumble')).join('')}</div>`;
     const bill = `<div class="bill"><small>Pamasko</small>${peso(STAKE)}</div>`;
@@ -2378,7 +2397,7 @@
       { kicker: 'May inihanda para sa inyo si', big: 'Ang pinaka-poging pinsan at pamangkin', art: '<div class="medal">RJ</div>',
         vo: 'RJ prepared something for you. [tl]Si RJ, ang pinaka-poging pinsan at pamangkin ninyo, ay may inihandang simpleng palaro. Opo. Siya mismo ang nagsulat niyan.[/tl]' },
       { kicker: 'Walang lechon ulo ngayong taon', big: 'He built a game show.', art: `<div class="device">${logoHTML()}<span class="spark s1">${STAR_ICON}</span><span class="spark s2">${STAR_ICON}</span><span class="spark s3">${STAR_ICON}</span></div>`,
-        vo: 'Every year, RJ brings the lechon ulo. This year... walang lechon ulo. Para sa puso natin. Instead, he built you an entire game show. Simple daw.' },
+        vo: '[tl]Gusto sanang magpa-lechon ulo ni RJ. Kaso... masyado na tayong healthy. Kaya gumawa na lang siya ng game show for everybody.[/tl]' },
       { kicker: 'How it works', big: `${peso(STAKE)} cash. Yours to take.`, art: `<div class="fan">${bill}${bill}${bill}</div>`,
         vo: 'Here is how it works. RJ has three hundred pesos, cash, ready for each of you.' },
       { kicker: 'But first, one question', big: 'Pera… o kapalaran?', art: `<div class="versus">${bill}<i>o</i>${showDice}</div>`,
@@ -3558,6 +3577,9 @@
     render();
     ai.connect();
     if (voice.picked() === 'rec') rec.check(allClips());
+    else if (rec.available && /^https?:$/.test(location.protocol) && !voice.chosen()) {      // no voice picked yet: use the recorded one if its clips are there (a page opened as a file cannot look)
+      voice.waitFor(new Promise(known => { rec.onFound(() => { voice.adoptRecorded(); known(); }); rec.check(allClips(), true).then(known); }));
+    }
     if (hasHost) connect();
     voice.init();
     if (canLink && store.get(LS_LINK) === 'on') startPhoneLink();

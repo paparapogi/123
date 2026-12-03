@@ -103,6 +103,10 @@ in Host tools and tap **Show the recording script**: each row is a file name and
 record. Put the files in the `voice` folder (see `voice/README.md`) and tap **Look for clips
 again**.
 
+Once clips are in the `voice` folder, the recorded voice is the announcer on any device where no
+voice has been picked yet: nobody has to switch it on. Picking another voice in Host tools is
+remembered on that device.
+
 To keep the script a fixed list (85 clips for eleven names), the recorded voice says a name as
 its own clip and does not say amounts; the number is on the screen. A line with no clip, or a
 sentence not recorded yet, is read by the AI voice if a key is set, otherwise by the device's

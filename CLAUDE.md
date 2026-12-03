@@ -23,6 +23,10 @@ node tests/run.mjs phone     # only the checks whose names contain a word
 Use the local web address, not `index.html` opened as a file: browsers do not keep the saved game
 reliably for local files, and the recorded voice cannot load its clips that way.
 
+The checks must not depend on the real clips in `voice/`. `tests/run.mjs` sets `RIVERA_NO_VOICE=1`,
+which makes `serve.mjs` answer with nothing for that folder, so each check sees only the clips it
+supplies itself. Run a single check through `run.mjs`, not as a bare file, to get the same.
+
 The dice phone needs HTTPS for the phone's motion sensors, so it can only be tried for real on the
 GitHub Pages address, which serves this branch.
 
@@ -52,6 +56,11 @@ sentence in `SAY` changes its file name, so its clip must be made again.
 
 To make the clips: open the game, Host tools, Recorded voice, **Show the recording script**. Each
 row is a file name and the words. Save each as `voice/<file name>.mp3` (wav and m4a also work).
+
+On a device where the host has picked no voice, the page looks in `voice/` when it opens and the
+recorded voice announces if any clip is there; the first lines wait a moment for that answer. Two
+intro lines are worded from the names on the list (the grandmother, and the first Tito), so each
+wording needs its own clip.
 
 ## Publishing
 

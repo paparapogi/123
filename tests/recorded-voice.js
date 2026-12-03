@@ -20,7 +20,7 @@ function wav() {
 }
 
 (async () => {
-  const srv = spawn(process.execPath, [require('path').resolve(__dirname, '..', 'serve.mjs'), String(PORT), SITE], { stdio: 'ignore' });
+  const srv = spawn(process.execPath, [require('path').resolve(__dirname, '..', 'serve.mjs'), String(PORT), SITE], { stdio: 'ignore', env: { ...process.env, RIVERA_NO_VOICE: '' } });      // this check fills its own voice folder
   await new Promise(r => setTimeout(r, 900));
   const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
   const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'], ...(proxy ? { proxy: { server: proxy, bypass: 'localhost,127.0.0.1' } } : {}) });
@@ -138,6 +138,40 @@ function wav() {
     check('nothing is fetched from anywhere but the site itself', outside.length === 0, outside.slice(0, 3).join(' '));
     check('no errors', errors.length === 0, errors.join('; '));
     await ctx.close();
+
+    // ---- a device where no voice was ever picked: clips in the folder announce the show by themselves ----
+    const fresh = await (await browser.newContext({ viewport: { width: 1480, height: 830 }, deviceScaleFactor: 1 })).newPage();
+    const freshErrors = [];
+    fresh.on('pageerror', e => freshErrors.push(e.message));
+    await fresh.addInitScript(v => {
+      if (!localStorage.getItem('pamasko-dice:game')) localStorage.setItem('pamasko-dice:game', v);      // the intro has not been seen here
+      window.__said = []; window.__played = 0;
+      window.SpeechSynthesisUtterance = function (text) { this.text = text; };
+      Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: { getVoices: () => [{ name: 'Google US English', lang: 'en-US' }], addEventListener() {}, cancel() {},
+        speak(u) { window.__said.push(u.text); setTimeout(() => u.onstart && u.onstart(), 10); setTimeout(() => u.onend && u.onend(), 120); } } });
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function () { if (this.buffer && Math.abs(this.buffer.duration - 0.25) < 0.004) window.__played += 1; return start.apply(this, arguments); };
+    }, JSON.stringify({ state: seed, dirty: false }));
+    await fresh.goto(URL);
+    await fresh.click('.open-show [data-action=intro]');            // at once, before the page can have finished looking for clips
+    await fresh.waitForSelector('.show');
+    await fresh.waitForFunction(() => !document.querySelector('.show'), null, { timeout: 60000 });
+    const fp = await fresh.evaluate(() => window.__played), fs2 = await fresh.evaluate(() => window.__said.length);
+    check('with no voice picked, the intro is read from the clips from its first line', fp === 12 && fs2 === 0, `played ${fp}, device ${fs2}`);
+    check('and no choice is stored: the host has still picked nothing', (await fresh.evaluate(() => localStorage.getItem('pamasko-dice:voice-source'))) === null);
+    await fresh.click('.host summary'); await fresh.waitForTimeout(400);
+    check('host tools show the recorded voice announcing', /Recorded clips announce the show/.test((await fresh.locator('.voice-box').innerText()).replace(/\s+/g, ' ')));
+    await fresh.click('[data-source=device]'); await fresh.waitForTimeout(300);
+    await fresh.evaluate(() => { window.__played = 0; window.__said = []; });
+    await fresh.click('[data-action=voice-test]'); await fresh.waitForTimeout(700);
+    check('picking the device voice is respected', (await fresh.evaluate(() => window.__played)) === 0 && (await fresh.evaluate(() => window.__said.length)) === 1);
+    await fresh.reload(); await fresh.waitForTimeout(1500);
+    await fresh.click('.host summary'); await fresh.waitForTimeout(400);
+    await fresh.evaluate(() => { window.__played = 0; window.__said = []; });
+    await fresh.click('[data-action=voice-test]'); await fresh.waitForTimeout(700);
+    check('and it stays picked after a refresh', (await fresh.evaluate(() => window.__played)) === 0 && (await fresh.evaluate(() => window.__said.length)) === 1);
+    check('no errors on the fresh device', freshErrors.length === 0, freshErrors.join('; '));
+    await fresh.context().close();
   } catch (e) {
     results.push(false); console.log('FAIL crashed: ' + e.message.split('\n')[0]);
   }
