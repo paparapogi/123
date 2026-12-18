@@ -1971,7 +1971,10 @@
       phoneBox = '<p class="fine">Dice phone: to throw the dice by shaking a second phone, open the game at its own web address. It can’t run inside Claude.</p>';
     } else if (canLink) {
       const st = link.status();
-      phoneBox = st === 'off'
+      phoneBox = st === 'off' && ui.phoneElsewhere
+        ? `<div class="phone-box"><p><b>Dice phone:</b> in use in another tab or window of this game. Only one of them can have the phone.</p>
+            <div><button class="btn quiet" data-action="phone-on">Use the phone here</button></div></div>`
+        : st === 'off'
         ? `<div class="phone-box"><p><b>Dice phone.</b> Use a second phone as the dice: shake it, make a throwing motion, and the dice land on this screen.</p>
             <div><button class="btn quiet" data-action="phone-on">Connect a phone</button></div></div>`
         : `<div class="phone-box"><p><b>Dice phone:</b> ${st === 'on' ? 'connected.' : st === 'failed' ? 'can’t reach the connection service. Check the internet. Still trying.' : 'waiting for the phone. Scan this with the phone’s camera.'}</p>
@@ -2972,15 +2975,40 @@
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c} ${r}h1v1h-1z`;
     return `<svg class="qr" viewBox="-2 -2 ${n + 4} ${n + 4}" role="img" aria-label="QR code that connects the dice phone"><rect x="-2" y="-2" width="${n + 4}" height="${n + 4}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
   }
+  /* Every tab of the game in one browser has the same pairing code, and only one of them can hold the phone.
+     The tab that turns the phone on takes it; any other tab lets go at once and says so. */
+  const tabId = Array.from({ length: 10 }, () => randInt(10)).join('');
+  let tabs = null;
+  try { if (!PAIR && canLink && typeof window.BroadcastChannel === 'function') tabs = new BroadcastChannel('rivera-royale-tabs'); } catch (e) { tabs = null; }
+  if (tabs) tabs.onmessage = e => {
+    const m = e.data;
+    if (!m || m.from === tabId) return;
+    if (m.t === 'claim' && link.status() !== 'off') {
+      ui.phoneElsewhere = true;
+      link.stop();               // the saved setting stays on: the phone is still in use, only not here
+    } else if (m.t === 'released' && ui.phoneElsewhere && store.get(LS_LINK) === 'on') startPhoneLink();      // the tab that had it is gone: take it back
+  };
   function startPhoneLink() {
     if (!canLink) return;
+    ui.phoneElsewhere = false;
+    try { if (tabs) tabs.postMessage({ t: 'claim', from: tabId }); } catch (e) { /* no other tab to tell */ }
     store.set(LS_LINK, 'on');
     link.start('tablet', pairCode());
     if (!ui.qr) loadScript(QR_SRC).then(() => { ui.qr = qrSVG(pairUrl()); if (!busy && route.name === 'home') render(); }).catch(() => { /* the address is shown as text too */ });
   }
   function stopPhoneLink() {
     store.set(LS_LINK, 'off');
+    ui.phoneElsewhere = false;
     link.stop();
+  }
+  // A tab that is closed or left lets go of the phone cleanly, so the phone notices at once and finds the tab that has it next.
+  if (!PAIR && canLink) {
+    window.addEventListener('pagehide', () => {
+      if (link.status() === 'off') return;
+      link.stop();
+      try { if (tabs) tabs.postMessage({ t: 'released', from: tabId }); } catch (e) { /* no other tab to tell */ }
+    });
+    window.addEventListener('pageshow', e => { if (e.persisted && store.get(LS_LINK) === 'on' && link.status() === 'off' && !ui.phoneElsewhere) startPhoneLink(); });
   }
   const phonePill = () => {
     const st = link.status();

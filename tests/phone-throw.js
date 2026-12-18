@@ -8,7 +8,7 @@ const path = require('path');
 const S = __dirname + '/out/shots5';
 require('fs').mkdirSync(S, { recursive: true });
 const MODE = process.argv[2] || 'local';
-const PORT = 8765, PEERPORT = 9123;
+const PORT = 8776, PEERPORT = 9123;
 const VIA = MODE === 'peer' ? `127.0.0.1:${PEERPORT}` : 'local';
 const names = ['Tita Luz', 'Aida', 'Carding', 'Sandra'];
 const seed = { v: 1, rev: 1, at: 1, finale: null, players: names.map((name, i) => ({ id: 'fam' + (i + 1), name, status: 'waiting', faces: null, dice: null, total: null, at: i })) };

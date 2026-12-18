@@ -147,6 +147,11 @@ devices talk directly (WebRTC), introduced by the free public PeerJS service, so
 internet. If the link drops, the phone keeps retrying and the dice can always be rolled from the
 big screen.
 
+Only one tab or window of the game on the big screen's device can have the phone: the one where
+it was turned on last. Any other tab lets go and says the phone is in use elsewhere, with a
+**Use the phone here** button. If the tab that has the phone is closed, another open tab takes it
+back by itself.
+
 On this address the record is saved in the big screen's browser, and the announcer uses the
 device's own voice (a Filipino one if installed) or the AI voice described above.
 
