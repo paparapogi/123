@@ -277,6 +277,9 @@
   .manage .m-name small { display: block; color: var(--muted); font-size: .85rem; }
   .manage .m-acts, .danger, .voice-pick { display: flex; flex-wrap: wrap; gap: .5rem; }
   .voice-box { display: flex; flex-direction: column; gap: .7rem; }
+  .gift-box { display: flex; flex-direction: column; gap: .7rem; }
+  .gift-box .add { flex-wrap: wrap; }
+  .gift-box .add input { flex: 1 1 9rem; }
   .ai-box { display: flex; flex-direction: column; gap: .7rem; padding: .9rem 1rem; border: 1px solid var(--line); border-radius: 1rem; }
   .sheet { width: 100%; min-height: 12rem; padding: .7rem .9rem; border: 2px solid var(--line-strong); border-radius: .9rem; background: #0f1a17; color: var(--ivory);
     font: 500 .82rem/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; overflow: auto; resize: vertical; tab-size: 22; }
@@ -750,6 +753,7 @@
   const LS_INTRO = 'pamasko-dice:intro-seen';
   const LS_PAIR = 'pamasko-dice:pair-code';
   const LS_LINK = 'pamasko-dice:phone-link';
+  const LS_GIFTS = 'pamasko-dice:gifts';
   // Loaded only when a dice phone is being connected.
   const PEER_SRC = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
   const QR_SRC = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
@@ -796,7 +800,14 @@
 
   const saveLocal = () => store.set(LS_GAME, JSON.stringify({ state, dirty }));
   const player = id => state.players.find(p => p.id === id);
-  const worth = p => p.status === 'kept' ? STAKE : p.total;
+  /* The host's secret list: a name, and the amount that person ends their turn with whatever they pick or roll.
+     It lives in this browser only. The amount is saved with the turn the instant it is played, and is kept
+     off every screen until the show has sprung it. */
+  const giftKey = n => String(n || '').trim().toLowerCase();
+  function giftList() { try { const o = JSON.parse(store.get(LS_GIFTS) || '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } }
+  const giftFor = n => { const v = Math.round(+giftList()[giftKey(n)]); return v > 0 ? v : 0; };
+  const giftOf = p => (p.gift && ui.giftPending !== p.id ? p.gift : 0);
+  const worth = p => giftOf(p) || (p.status === 'kept' ? STAKE : p.total);
   const tookBag = p => !!state.finale && state.finale.decisions[p.id] === 'bag';
   const wonBag = p => !!p.wheel && p.wheel.won === BAGWIN;
   /** The first player of the night keeps the cash and rolls as well. True while nobody has played yet. */
@@ -1100,6 +1111,7 @@
       'Did you really think RJ was done? There is one more thing.', 'Somebody in this room had the worst luck of the night. The lowest roll. The saddest dice.', 'The lowest roll of the night belongs to...'],
     gave: ['Tonight, RJ gave away a lot of pesos. Please clap. He will be eating instant noodles until February.'],
     tie: ['A tie! One die each. The lowest roll steps into the spotlight.'],
+    gift: ['Wait, wait, wait. Don’t sit down yet.', 'RJ says that is not enough for you. Not even close.', 'This one is from the heart. Maligayang Pasko!'],
     sample: ['Mga Tito, mga Tita! Welcome to Rivera Royale. Pera... o kapalaran?'],
   };
   Object.keys(SAY).forEach(tag => SAY[tag].forEach((t, i) => R(t, [tag + (i + 1), t])));       // each of these sentences is also a line in its own right
@@ -1917,7 +1929,8 @@
     }
 
     const rows = done.map((p, i) => {
-      const how = p.status === 'kept' ? `<span class="how">Pera. Took the ${peso(STAKE)}</span>` : `<span class="how">${p.bonus ? `<span class="chip keep">Kept ${peso(p.bonus)}</span>` : ''}${resultChips(p)}</span>`;
+      const how = giftOf(p) ? '<span class="how"><span class="chip star">A gift from RJ</span></span>'
+        : p.status === 'kept' ? `<span class="how">Pera. Took the ${peso(STAKE)}</span>` : `<span class="how">${p.bonus ? `<span class="chip keep">Kept ${peso(p.bonus)}</span>` : ''}${resultChips(p)}</span>`;
       let amt;
       if (tookBag(p)) amt = `<span class="amt up"><s>${peso(p.total)}</s><small>Mystery Bag</small></span>`;
       else amt = `<span class="amt${worth(p) > STAKE ? ' up' : ''}">${peso(worth(p))}${wonBag(p) ? '<small>+ Mystery Bag</small>' : ''}</span>`;
@@ -1949,11 +1962,12 @@
         ${done.length ? '' : '<p class="fine">Opens once someone has played.</p>'}`;
     }
 
-    const paid = rolled.filter(p => !tookBag(p)).reduce((s, p) => s + p.total, 0);
+    const paid = rolled.filter(p => !tookBag(p) && !giftOf(p)).reduce((s, p) => s + p.total, 0);
+    const keptPlain = kept.filter(p => !giftOf(p)), gifted = P.filter(giftOf);
     const jackpotBy = rolled.find(wonBag);
     const swapped = rolled.filter(tookBag);
     const manage = P.map(p => {
-      const what = p.status === 'waiting' ? 'Hasn’t played' : p.status === 'kept' ? `Took the ${peso(STAKE)}` : `${p.bonus ? `First up: kept ${peso(p.bonus)}, rolled ${peso(rollPay(p))}. Pay ${peso(p.total)}` : `Rolled ${peso(p.total)}`}${wonBag(p) ? ' + Mystery Bag' : ''}`;
+      const what = p.status === 'waiting' ? 'Hasn’t played' : giftOf(p) ? `A gift from RJ. Pay ${peso(p.gift)}` : p.status === 'kept' ? `Took the ${peso(STAKE)}` : `${p.bonus ? `First up: kept ${peso(p.bonus)}, rolled ${peso(rollPay(p))}. Pay ${peso(p.total)}` : `Rolled ${peso(p.total)}`}${wonBag(p) ? ' + Mystery Bag' : ''}`;
       const lock = f || locked ? ' disabled' : '';
       return `<li><span class="m-name"><b>${esc(p.name)}</b><small>${what}</small></span><span class="m-acts">
         ${p.status !== 'waiting' ? `<button class="btn quiet" data-action="redo" data-id="${p.id}" data-confirm="Tap again to clear this turn"${lock}>Redo turn</button>` : `<button class="btn quiet" data-action="turn" data-id="${p.id}"${lock}>Call up</button>`}
@@ -1981,12 +1995,29 @@
             <div class="qr-box">${ui.qr}<div><p class="fine">Or open this address on the phone:</p><p class="qr-url">${esc(pairUrl())}</p></div></div>
             <div><button class="btn quiet" data-action="phone-off">Disconnect the phone</button></div></div>`;
     }
+    // The host's secret list. Its button says nothing of what it holds, and the amounts stay hidden unless asked for.
+    const gl = giftList(), gKeys = Object.keys(gl);
+    const giftBox = `<div class="gift-box">
+        <div><button class="btn quiet" data-action="gifts-toggle">${ui.giftsOpen ? 'Close the host’s list' : 'For the host only'}</button></div>
+        ${ui.giftsOpen ? `<p class="fine">A secret. Anyone on this list ends their turn with the amount set here, whatever they pick or roll: the show stops them after their turn and springs it. Set it before they play. Kept on this device only.</p>
+          ${gKeys.length ? `<ul class="manage">${gKeys.map(k => { const on = P.find(p => giftKey(p.name) === k); return `<li><span class="m-name"><b>${esc(on ? on.name : k)}</b><small>${ui.giftsPeek ? peso(gl[k]) : 'Amount hidden'}${on ? '' : '. Not on the list of names'}</small></span><span class="m-acts"><button class="btn quiet" data-action="gift-remove" data-name="${esc(k)}">Remove</button></span></li>`; }).join('')}</ul>
+            <div><button class="btn quiet" data-action="gifts-peek">${ui.giftsPeek ? 'Hide the amounts' : 'Show the amounts'}</button></div>` : ''}
+          <form id="gift-form" class="add" autocomplete="off">
+            <label class="sr" for="gift-name">Name, as on the list</label>
+            <input id="gift-name" type="text" maxlength="60" placeholder="Name, as on the list" autocomplete="off">
+            <label class="sr" for="gift-amount">Amount in pesos</label>
+            <input id="gift-amount" type="text" inputmode="numeric" maxlength="10" placeholder="Amount in pesos" autocomplete="off">
+            <button class="btn ghost" type="submit">Save</button>
+          </form>
+          ${ui.giftNote ? `<p class="error" role="alert">${esc(ui.giftNote)}</p>` : ''}` : ''}
+      </div>`;
     const host = `<details class="host"${ui.hostOpen ? ' open' : ''}>
       <summary>Host tools</summary>
       <div class="host-body">
         <dl class="tally">
           <div><dt>Dice winnings to pay out</dt><dd>${peso(paid)}</dd></div>
-          <div><dt>Pera: took the ${peso(STAKE)}</dt><dd>${kept.length} × ${peso(STAKE)} = ${peso(kept.length * STAKE)}</dd></div>
+          <div><dt>Pera: took the ${peso(STAKE)}</dt><dd>${keptPlain.length} × ${peso(STAKE)} = ${peso(keptPlain.length * STAKE)}</dd></div>
+          ${gifted.length ? `<div><dt>Gifts from RJ</dt><dd>${peso(gifted.reduce((s, p) => s + p.gift, 0))}</dd></div>` : ''}
           <div><dt>Roulette jackpot bag</dt><dd>${jackpotBy ? esc(jackpotBy.name) : 'Still on the wheel'}</dd></div>
           ${twist ? `<div><dt>Lowest-roller bag</dt><dd>${swapped.length ? esc(list(swapped.map(p => p.name))) : 'Not given yet'}</dd></div>` : ''}
         </dl>
@@ -2003,6 +2034,7 @@
         </div>
         ${manage ? `<ul class="manage">${manage}</ul>` : ''}
         ${f ? '<p class="fine">Undo the ending to change or remove a turn.</p>' : ''}
+        ${giftBox}
         <div class="danger">
           ${f ? `<button class="btn quiet" data-action="undo-finale" data-confirm="Tap again to undo the ending"${dis}>Undo the ending</button>` : ''}
           ${done.length || f ? `<button class="btn quiet" data-action="clear-results" data-confirm="Tap again to clear all results"${dis}>Clear results, keep the names</button>` : ''}
@@ -2152,7 +2184,8 @@
     return `<div class="result" aria-live="polite">
       <p class="sum">${sum}</p>
       <p class="verdict${isBig(p) ? ' big foil' : ''}">${verdict(p)}</p>
-      <p class="payout">RJ pays ${esc(p.name)} ${peso(p.total)}${wonBag(p) ? ' and the Mystery Bag' : ''}</p>
+      ${giftOf(p) ? '<p class="verdict big foil">A gift from RJ</p>' : ''}
+      <p class="payout">RJ pays ${esc(p.name)} ${peso(worth(p))}${wonBag(p) ? ' and the Mystery Bag' : ''}</p>
       <button class="btn primary wide" data-action="home">Pass it on</button>
     </div>`;
   }
@@ -2165,7 +2198,7 @@
       const stage = !canShowDice(p) ? '' : p.wheel ? wheelWrapHTML(p, p.wheel, true) : `<div class="tray">${p.faces.map((fc, i) => dieHTML(i, fc)).join('')}</div>`;
       return `<section class="roll is-done${isBig(p) ? ' is-jackpot' : ''}">
         <h1>${esc(p.name)}</h1>
-        <div class="score"><span class="score-label">takes home</span><span class="total-amt foil">${peso(p.total)}</span>${wonBag(p) ? '<span class="total-plus">+ the Mystery Bag</span>' : ''}</div>
+        <div class="score"><span class="score-label">takes home</span><span class="total-amt foil">${peso(worth(p))}</span>${wonBag(p) ? '<span class="total-plus">+ the Mystery Bag</span>' : ''}</div>
         ${stage}
         ${resultHTML(p)}
       </section>`;
@@ -2195,7 +2228,7 @@
   /** Rollers who could still be offered a Mystery Bag, lowest first. */
   function bagPool(s) {
     const f = s.finale;
-    return s.players.filter(p => p.status === 'rolled' && !(p.wheel && p.wheel.won === BAGWIN) && !(f && f.picked.includes(p.id))).sort((a, b) => a.total - b.total || a.at - b.at);
+    return s.players.filter(p => p.status === 'rolled' && !p.gift && !(p.wheel && p.wheel.won === BAGWIN) && !(f && f.picked.includes(p.id))).sort((a, b) => a.total - b.total || a.at - b.at);
   }
 
   function viewFinale() {
@@ -2427,6 +2460,23 @@
         vo: SAY.both[0] },
     ];
   }
+  /* The host's gift: after a turn that looked like any other, the show stops the player on their way back to
+     their seat. Nothing says it is coming. */
+  function giftBeats(p) {
+    return [
+      { dark: true, cls: 'flicker', big: 'Wait, wait, wait…', sound: 'rumble', vo: SAY.gift[0] },
+      { dark: true, kicker: 'RJ has something to say', big: 'That is not enough', art: '<div class="medal">RJ</div>', vo: SAY.gift[1] },
+      { kicker: `For ${p.name}, from RJ`, big: peso(p.gift), foil: true, sound: 'fanfare', party: true, vo: SAY.gift[2] },
+    ];
+  }
+  function startGift(id, done, wait) {
+    setTimeout(() => {
+      const p = player(id);
+      const end = () => { if (ui.giftPending === id) ui.giftPending = null; done(); };
+      if (!p || !p.gift || showing) { end(); return; }
+      playShow(giftBeats(p), 'A gift from RJ', end);
+    }, wait || 0);
+  }
   function startSurprise(p) {
     playShow(surpriseBeats(p), 'A surprise for the first player', () => {
       ui.perkTold = true;
@@ -2612,7 +2662,10 @@
     if (!still) { sfx.whoosh(); rattle(T[1]); }
     buzz(40);
 
-    const closeTurn = big => setTimeout(() => { busy = false; ui.fresh = { id: p.id, at: 0 }; render(); }, big ? 600 : 250);
+    const closeTurn = big => setTimeout(() => {
+      const done = () => { busy = false; ui.fresh = { id: p.id, at: 0 }; render(); };
+      if (ui.giftPending === p.id) startGift(p.id, done, 2800); else done();       // let the result be heard first, then spring the gift
+    }, big ? 600 : 250);
 
     const land = i => {
       const el = dice[i], side = R.dice[i];
@@ -3033,7 +3086,7 @@
     } else if (route.name === 'pick') stage = busy ? 'rolling' : 'pick';
     else if (route.name === 'choice' && p) { stage = 'choice'; who = p; }
     else if (route.name === 'roll' && p) { stage = wheelWaiting ? 'wheel' : busy ? 'rolling' : ui.pending ? 'ready' : p.status === 'rolled' ? 'result' : 'ready'; who = p; }
-    const amount = who && (stage === 'result' || stage === 'offer') ? who.total : null;
+    const amount = who && (stage === 'result' || stage === 'offer') ? worth(who) : null;
     const msg = { t: 'stage', stage, name: who ? who.name : '', total: amount, bag: stage === 'result' && wonBag(who),
       left: waiting.length, last: waiting.length === 1 ? waiting[0].name : '', first: !f && waiting.length === state.players.length,
       again: stage === 'ready' && !!ui.pending, free: (stage === 'choice' || stage === 'ready') && firstUp(state) };
@@ -3313,6 +3366,9 @@
       } catch (e) { /* not allowed here */ }
     },
     intro() { startIntro(); },
+    'gifts-toggle'() { ui.giftsOpen = !ui.giftsOpen; ui.giftsPeek = false; ui.giftNote = ''; render(); },
+    'gifts-peek'() { ui.giftsPeek = !ui.giftsPeek; render(); },
+    'gift-remove'(el) { const g = giftList(); delete g[el.dataset.name]; store.set(LS_GIFTS, JSON.stringify(g)); render(); },
     'phone-on'() { startPhoneLink(); render(); },
     'phone-off'() { stopPhoneLink(); render(); },
     voice(el) { voice.setName(el.dataset.voice); render(); voice.say(lines.test()); },
@@ -3402,12 +3458,20 @@
     keep(el) {
       const id = el.dataset.id, p = player(id);
       if (!p || p.status !== 'waiting' || firstUp(state)) return;      // the first player isn't asked: they get both
-      if (!commit(s => Object.assign(s.players.find(x => x.id === id), { status: 'kept', total: STAKE, at: Date.now(), r: RULES }))) return;
+      const gift = giftFor(p.name);
+      if (gift) ui.giftPending = id;
+      if (!commit(s => { const q = s.players.find(x => x.id === id); Object.assign(q, { status: 'kept', total: STAKE, at: Date.now(), r: RULES }); if (gift) q.gift = gift; else delete q.gift; })) { if (gift) ui.giftPending = null; return; }
       banner('Pera!', `RJ hands ${p.name} ${peso(STAKE)}`, 2000);
       bell(659.25, 0, 0.4, 0.15); bell(783.99, 0.12, 0.5, 0.15);
-      voice.say(take('pera:' + id, () => lines.pera(p.name)));
+      const said = voice.say(take('pera:' + id, () => lines.pera(p.name)));
       ui.fresh = { id, at: 0 };
       go({ name: 'home' }, true);
+      if (gift) {      // the money is taken, the line is said... and then the show stops them
+        Promise.all([Promise.resolve(said).catch(() => false), waitMs(2400)]).then(() => {
+          const show = route.name === 'home' && !busy && !state.finale;
+          startGift(show ? id : '', () => { ui.giftPending = null; ui.fresh = { id, at: 0 }; if (route.name === 'home' && !busy) render(); });
+        });
+      }
     },
     roll() {
       if (busy) return;
@@ -3427,17 +3491,21 @@
       const bonus = firstUp(state) ? STAKE : 0;          // the first player of the night keeps the cash as well
       const total = bonus + payOf(last.dice[0] + last.dice[1], wheel ? wheel.won : last.dice[2]);
       // Everything is saved the instant the dice are let go; the tumble and the spins only reveal it.
+      const gift = giftFor(p.name);                      // the host's gift, if this player has one: saved now, sprung after the reveal
+      if (gift) ui.giftPending = p.id;
       const saved = commit(s => {
         const q = s.players.find(x => x.id === p.id);
         Object.assign(q, { status: 'rolled', faces: last.faces, dice: last.dice, rolls, total, at: Date.now(), r: RULES });
         if (wheel) q.wheel = wheel; else delete q.wheel;
         if (bonus) q.bonus = bonus; else delete q.bonus;
+        if (gift) q.gift = gift; else delete q.gift;
       });
+      if (!saved && gift) ui.giftPending = null;
       if (saved) { const q = player(p.id); uncue(q.id); cueTurn(q); playRoll(q, 0); }
     },
     redo(el) {
       const id = el.dataset.id;
-      commit(s => { const p = s.players.find(x => x.id === id); if (p && !s.finale) { Object.assign(p, { status: 'waiting', faces: null, dice: null, total: null }); delete p.wheel; delete p.rolls; delete p.bonus; delete p.r; } });
+      commit(s => { const p = s.players.find(x => x.id === id); if (p && !s.finale) { Object.assign(p, { status: 'waiting', faces: null, dice: null, total: null }); delete p.wheel; delete p.rolls; delete p.bonus; delete p.gift; delete p.r; } });
       render();
     },
     remove(el) {
@@ -3449,7 +3517,7 @@
       ui.perkTold = false;
       commit(s => {
         s.finale = null;
-        s.players.forEach(p => { Object.assign(p, { status: 'waiting', faces: null, dice: null, total: null }); delete p.wheel; delete p.rolls; delete p.bonus; delete p.r; });
+        s.players.forEach(p => { Object.assign(p, { status: 'waiting', faces: null, dice: null, total: null }); delete p.wheel; delete p.rolls; delete p.bonus; delete p.gift; delete p.r; });
       });
       go({ name: 'home' });
     },
@@ -3550,6 +3618,17 @@
   });
   $app.addEventListener('submit', e => {
     if (e.target.id === 'add-form') { e.preventDefault(); addPlayer(); }
+    if (e.target.id === 'gift-form') {
+      e.preventDefault();
+      const val = id => String((document.getElementById(id) || {}).value || '').trim();
+      const key = giftKey(val('gift-name')), typed = val('gift-amount').replace(/[₱,\s]/g, '');
+      const amount = Math.round(parseFloat(typed) * (/k$/i.test(typed) ? 1000 : 1));
+      if (!key || !(amount > 0) || amount > 9999999) { ui.giftNote = 'Type a name and an amount in pesos.'; render(); return; }
+      const g = giftList(); g[key] = amount;
+      store.set(LS_GIFTS, JSON.stringify(g));
+      ui.giftNote = '';
+      render();
+    }
     if (e.target.id === 'ai-form') {
       e.preventDefault();
       const k = ((document.getElementById('ai-key') || {}).value || '').trim();

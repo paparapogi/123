@@ -10,7 +10,7 @@ const CHECKS = [
   ['restore.js'], ['multipliers.js'], ['first-player.js'], ['ai-voice.js'], ['recorded-voice.js'],
   ['phone-throw.js', 'local'], ['phone-night.js', 'local'], ['phone-roulette.js', 'local'],
   ['phone-throw.js', 'peer'], ['phone-night.js', 'peer'], ['phone-roulette.js', 'peer'],      // two real WebRTC peers through a local PeerServer
-  ['phone-tabs.js'],
+  ['phone-tabs.js'], ['gift.js'],
 ];
 const only = process.argv.slice(2);
 const todo = CHECKS.filter(c => !only.length || only.some(w => c.join(' ').includes(w)));

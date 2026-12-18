@@ -39,9 +39,14 @@ GitHub Pages address, which serves this branch.
   recording script, for one) goes in `local/`, which git ignores.
 - **No keys in the repository.** The AI voice's key is typed into Host tools and stays in that
   browser.
-- **Two things are kept off the screen until their moment:** the first player's bonus (until the
-  first name is called) and the lowest roller's Mystery Bag offer (until after the credits). Do
-  not add text, labels or announcer lines that give either away early.
+- **Three things are kept off the screen until their moment:** the first player's bonus (until the
+  first name is called), the lowest roller's Mystery Bag offer (until after the credits), and the
+  host's gifts (until the show stops that player after their turn). Do not add text, labels or
+  announcer lines that give any of them away early.
+- **The host's gift list never leaves the browser.** Who gets a gift, and how much, is typed into
+  Host tools and kept in that browser only (`LS_GIFTS`). It is not in the saved game until that
+  turn is played, and never in the repository, a test or a commit message. `p.total` stays what
+  the turn really paid; `p.gift` is what the player takes home, and `worth(p)` is the one to show.
 - The intro does not mention Claude or AI.
 - A result is drawn and saved the instant the dice are thrown; animations only reveal it. Draw
   with `randInt`, never `Math.random`, for anything that decides an outcome.

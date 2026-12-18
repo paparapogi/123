@@ -52,7 +52,7 @@ function wav() {
     await page.click('[data-source=rec]');
     await page.waitForFunction(() => /No clips found yet/.test(document.querySelector('.voice-box').innerText), null, { timeout: 20000 });
     let t = await box();
-    check('with an empty voice folder it says so, and how many clips tonight needs', /No clips found yet\. Tonight’s script has 85 of them/.test(t), t.slice(0, 400));
+    check('with an empty voice folder it says so, and how many clips tonight needs', /No clips found yet\. Tonight’s script has 88 of them/.test(t), t.slice(0, 400));
     await page.click('[data-action=voice-test]'); await page.waitForTimeout(500);
     check('until clips exist the device voice carries on', (await played()) === 0 && (await said()).length === 1);
 
@@ -60,7 +60,7 @@ function wav() {
     await page.click('[data-action=rec-sheet]'); await page.waitForTimeout(300);
     const sheet = (await page.locator('#rec-script').inputValue()).split('\n').map(l => { const [id, ...rest] = l.split('\t'); return { id, text: rest.join('\t') }; });
     fs.writeFileSync(path.join(__dirname, 'out', 'recording-script.tsv'), sheet.map(c => `${c.id}\t${c.text}`).join('\n') + '\n');
-    check('the script lists every clip once: file name, then the words', sheet.length === 85 && new Set(sheet.map(c => c.id)).size === 85 && sheet.every(c => /^[a-zA-Z0-9]+-[0-9a-f]{8}$/.test(c.id) && c.text.length > 3));
+    check('the script lists every clip once: file name, then the words', sheet.length === 88 && new Set(sheet.map(c => c.id)).size === 88 && sheet.every(c => /^[a-zA-Z0-9]+-[0-9a-f]{8}$/.test(c.id) && c.text.length > 3));
     const nameRows = sheet.filter(c => c.id.startsWith('name-'));
     check('each name is its own clip, and its file name gives nothing away', nameRows.length === 11 && names.every(n => nameRows.some(c => c.text === n + '!')) && nameRows.every(c => !names.some(n => c.id.toLowerCase().includes(n.split(' ').pop().toLowerCase()))), nameRows.map(c => c.id).slice(0, 3).join(' '));
     check('no clip says an amount in digits, and none carries marks', sheet.every(c => !/\d|₱|\[tl\]|[’“”]/.test(c.text)), sheet.filter(c => /\d|₱|\[tl\]|[’“”]/.test(c.text)).map(c => c.text).join(' | '));
@@ -73,9 +73,9 @@ function wav() {
     const skip = c => c.text === 'Carding!' || c.id.startsWith('fair');
     sheet.filter(c => !skip(c)).forEach((c, i) => fs.writeFileSync(path.join(VOICE, c.id + ['.mp3', '.wav', '.m4a'][i % 3]), wav()));
     await page.click('[data-action=rec-check]');
-    await page.waitForFunction(() => /\d+ of 85 clips are in the voice folder/.test(document.querySelector('.voice-box').innerText), null, { timeout: 20000 });
+    await page.waitForFunction(() => /\d+ of 88 clips are in the voice folder/.test(document.querySelector('.voice-box').innerText), null, { timeout: 20000 });
     t = await box();
-    check('clips are found under any of the three file types', /82 of 85 clips are in the voice folder\. The 3 still missing are read by another voice/.test(t), t.slice(0, 500));
+    check('clips are found under any of the three file types', /85 of 88 clips are in the voice folder\. The 3 still missing are read by another voice/.test(t), t.slice(0, 500));
     const todo = (await page.locator('#rec-script').inputValue()).split('\n');
     check('the script then shows only what is still to make', todo.length === 3 && todo.some(l => /Carding!/.test(l)) && todo.filter(l => /^fair/.test(l)).length === 2, todo.join(' | '));
     check('host tools say recorded clips are announcing', /Recorded clips announce the show\. A line that has no clip is read by this device’s voice/.test(t));
@@ -134,7 +134,7 @@ function wav() {
     // ---- a refresh keeps the choice ----
     await page.reload(); await page.waitForTimeout(1500);
     await page.click('.host summary'); await page.waitForTimeout(600);
-    check('after a refresh the recorded voice is still chosen and its clips are found again', /82 of 85 clips/.test(await box()));
+    check('after a refresh the recorded voice is still chosen and its clips are found again', /85 of 88 clips/.test(await box()));
     check('nothing is fetched from anywhere but the site itself', outside.length === 0, outside.slice(0, 3).join(' '));
     check('no errors', errors.length === 0, errors.join('; '));
     await ctx.close();
