@@ -39,14 +39,6 @@ roller (who doesn't already hold a Mystery Bag) is called up and asked to keep t
 hand them back for a Mystery Bag. A tie is settled by a roll-off. If nobody won the roulette
 Jackpot, the host can then offer that bag to the next lowest roller.
 
-**A gift from the host (a surprise).** The host can decide ahead of time that someone ends their
-turn with a set amount, whatever they pick or roll. In **Host tools → For the host only**, type the
-name as it is on the list and the amount, before that person plays. The list is saved on that
-device only, its button says nothing of what it holds, and the amounts stay hidden unless **Show
-the amounts** is tapped. That person's turn looks like any other; once their result is in, the
-show stops them ("Wait, wait, wait…") and the amount fills the screen. The record and the payout
-tally then show the gift, and a gift is never counted as the lowest roll in the ending.
-
 A roll pays ₱70 to ₱1,150 in cash, about ₱407 on average, and beats the ₱300 about 38% of the
 time. If all eleven people roll, the night costs about ₱4,500 on average (under ₱6,100 nine nights
 in ten). The dice and the wheel are drawn fairly, and the whole turn, including any extra spin or
@@ -115,7 +107,7 @@ Once clips are in the `voice` folder, the recorded voice is the announcer on any
 voice has been picked yet: nobody has to switch it on. Picking another voice in Host tools is
 remembered on that device.
 
-To keep the script a fixed list (88 clips for eleven names), the recorded voice says a name as
+To keep the script a fixed list (85 clips for eleven names), the recorded voice says a name as
 its own clip and does not say amounts; the number is on the screen. A line with no clip, or a
 sentence not recorded yet, is read by the AI voice if a key is set, otherwise by the device's
 voice. A name with no clip is simply left out.
