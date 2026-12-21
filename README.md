@@ -112,6 +112,12 @@ its own clip and does not say amounts; the number is on the screen. A line with 
 sentence not recorded yet, is read by the AI voice if a key is set, otherwise by the device's
 voice. A name with no clip is simply left out.
 
+**Background music.** A quiet beat plays under the show while it is on a stage: the intro, the
+wheel, a turn and the ending. It rests in the lobby, drops lower while the announcer talks, and
+lifts while the wheel or the dice are moving. It is made by the page itself, so there is no file
+to load. The mute button silences it with everything else, and Host tools has **Turn the music
+off** if you want the voice and the sound effects without it. It never plays on the dice phone.
+
 ## The dice phone
 
 A second phone can be the player's controller, so the big screen only has to show the action.

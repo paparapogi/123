@@ -71,8 +71,8 @@ const check = (name, ok, extra) => { results.push(ok); console.log((ok ? 'PASS '
   await page.waitForTimeout(350);
   let said = await page.evaluate(() => window.__calls.map(c => (Array.isArray(c.what) ? c.what.map(l => l.text).join(' ') : c.what)));
   const surprise = await page.evaluate(() => window.__calls[0] && Array.isArray(window.__calls[0].what) ? window.__calls[0].what.map(l => l.text) : []);
-  check('the first call-up is read as a four-line surprise: the question, but wait, the news, the punchline', surprise.length === 4 && /o kapalaran\?/.test(surprise[0]) && /But wait/.test(surprise[1]) && /gets both/.test(surprise[2]) && /AT kapalaran!/.test(surprise[3]) && (await page.locator('.show').count()) === 1, surprise.join(' | '));
-  check('calling the first player announces Pera AT Kapalaran', said.length === 1 && /Tito Manny/.test(said[0]) && /Pera\.\.\. AT kapalaran!/.test(said[0]) && /three hundred/.test(said[0]), said[0]);
+  check('the first call-up is read as a four-line surprise: the question, but wait, the news, the punchline', surprise.length === 4 && /o kapalaran\?/.test(surprise[0]) && /But wait/.test(surprise[1]) && /gets both/.test(surprise[2]) && /at kapalaran!/.test(surprise[3]) && (await page.locator('.show').count()) === 1, surprise.join(' | '));
+  check('calling the first player announces Pera AT Kapalaran', said.length === 1 && /Tito Manny/.test(said[0]) && /Pera\.\.\. at kapalaran!/.test(said[0]) && /three hundred/.test(said[0]), said[0]);
   check('speaker button shows the voice is talking', talking);
   await page.click('[data-action=to-roll]'); await page.waitForTimeout(300);
   await page.evaluate(() => { window.__forced = [0, 0, 5]; });

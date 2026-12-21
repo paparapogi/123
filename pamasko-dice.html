@@ -750,6 +750,7 @@
   const LS_INTRO = 'pamasko-dice:intro-seen';
   const LS_PAIR = 'pamasko-dice:pair-code';
   const LS_LINK = 'pamasko-dice:phone-link';
+  const LS_MUSIC = 'pamasko-dice:music';
   // Loaded only when a dice phone is being connected.
   const PEER_SRC = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
   const QR_SRC = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
@@ -1050,6 +1051,75 @@
   };
   const buzz = ms => { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* not available */ } };
 
+  /* ================= Background music =================
+     A quiet bed under the show, made here in the page so there is no file to load: a soft kick, a
+     low pulse and a few plucked notes going round four chords. It plays while the show is on a
+     stage (the intro, the wheel, a turn, the ending) and rests in the lobby. It steps down while the
+     announcer talks and lifts while the wheel or the dice are moving. It only joins in once a tap
+     has started the page's sound, and never plays on the dice phone. */
+  const music = (() => {
+    const STEP = 60 / 116 / 4;            // a sixteenth note at 116 beats a minute
+    const LOUD = 0.3;                     // the whole bed sits well under the announcer
+    const CHORDS = [[110, 220, 261.63, 329.63], [87.31, 174.61, 220, 261.63], [130.81, 261.63, 329.63, 392], [98, 196, 246.94, 293.66]];   // A minor, F, C, G: the bass note, then three notes to pluck
+    let on = store.get(LS_MUSIC) !== 'off';
+    let out = null, hiss = null, next = 0, step = 0, level = 0;
+
+    function note(ac, dest, t, type, from, to, vol, len, cut) {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(from, t);
+      if (to) o.frequency.exponentialRampToValueAtTime(to, t + len * 0.6);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(vol, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      if (cut) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; o.connect(f).connect(g); } else o.connect(g);
+      g.connect(dest);
+      o.start(t); o.stop(t + len + 0.03);
+    }
+    function hit(ac, dest, t, vol, len, type, freq) {
+      if (!hiss || hiss.sampleRate !== ac.sampleRate) {
+        hiss = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.12), ac.sampleRate);
+        const d = hiss.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      }
+      const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+      s.buffer = hiss; f.type = type; f.frequency.value = freq;
+      g.gain.setValueAtTime(vol, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      s.connect(f).connect(g).connect(dest);
+      s.start(t); s.stop(t + len + 0.02);
+    }
+    /** One sixteenth of the loop: n runs 0 to 63, four bars of sixteen. */
+    function play(ac, dest, t, n, lift) {
+      const chord = CHORDS[n >> 4], s = n & 15;
+      if (s % 4 === 0) note(ac, dest, t, 'sine', 150, 48, lift || s % 8 === 0 ? 0.6 : 0.36, 0.2);                       // kick
+      if ([0, 3, 6, 8, 11, 14].includes(s)) note(ac, dest, t, 'sawtooth', chord[0], 0, 0.34, STEP * 1.8, 520);          // the low pulse
+      if (lift ? s % 2 === 0 : s % 4 === 2) note(ac, dest, t, 'triangle', chord[1 + ((s >> 1) % 3)] * (lift && s % 8 === 6 ? 2 : 1), 0, lift ? 0.2 : 0.16, 0.24);   // plucked notes
+      if (lift && (s % 2 === 1 || s % 4 === 2)) hit(ac, dest, t, s % 4 === 2 ? 0.1 : 0.045, 0.04, 'highpass', 7000);     // a shaker, only when things move
+      if (lift && (s === 4 || s === 12)) hit(ac, dest, t, 0.2, 0.1, 'bandpass', 1700);                                  // and a clap
+    }
+    /** How loud the bed should be right now: 0 is rest. */
+    function want() {
+      if (!on || !soundOn || PAIR || document.hidden) return 0;
+      if (showing || route.name === 'pick' || route.name === 'choice' || route.name === 'roll') return voice.talking() ? 0.3 : busy ? 1 : 0.7;
+      return route.name === 'finale' ? (voice.talking() ? 0.25 : 0.45) : 0;
+    }
+    function tick() {
+      const ac = actx, w = want();
+      if (!ac || ac.state !== 'running') return;         // no tap has started the sound yet
+      if (!out) { out = ac.createGain(); out.gain.value = 0; out.connect(ac.destination); }
+      if (w !== level) { out.gain.setTargetAtTime(w * LOUD, ac.currentTime, w < level ? 0.12 : 0.5); level = w; }
+      if (!w) { next = 0; return; }
+      if (next < ac.currentTime) { next = ac.currentTime + 0.06; step = 0; }      // coming back from a rest: start the loop from the top
+      while (next < ac.currentTime + 0.3) { play(ac, out, next, step, busy); next += STEP; step = (step + 1) % 64; }
+    }
+    setInterval(tick, 100);
+    return {
+      on: () => on,
+      toggle() { on = !on; store.set(LS_MUSIC, on ? 'on' : 'off'); tick(); },
+    };
+  })();
+
   /* ================= Recorded voice: the script =================
      A third way to announce the show: sound files made ahead of time, in any voice tool, one per
      sentence. To keep that a fixed list, the recorded voice says a name as its own clip ("Tita Ana!")
@@ -1066,8 +1136,8 @@
     pickA: ['Who goes first? Spin the wheel.', 'Let’s find our first player. Spin it!'],
     pickB: ['Who’s next? Spin the wheel.', 'Let’s see who’s up next. Spin it!', 'Next player. The wheel decides.'],
     ask: ['Pera... o kapalaran?', 'Come on down! Pera... o kapalaran?', 'One question. Pera... o kapalaran?'],
-    askFirst: ['You go first. So for you, no question. Pera... AT kapalaran! Keep the three hundred, and roll for free.',
-      'You go first! And the first player gets both. Pera... AT kapalaran! The three hundred is yours. Now roll.'],
+    askFirst: ['You go first. So for you, no question. Pera... at kapalaran! Keep the three hundred, and roll for free.',
+      'You go first! And the first player gets both. Pera... at kapalaran! The three hundred is yours. Now roll.'],
     pera: ['Pera! Smart. Boring... but smart. RJ, three hundred pesos, please.', 'Takes the money and runs! Three hundred pesos. RJ, pay up.', 'Pera it is. Three hundred pesos, safe and sound. Wise choice.'],
     fate: ['Kapalaran! Brave. Let’s see what fate thinks.', 'Kapalaran! Give those dice a good shake.', 'Kapalaran it is! No take-backs now.'],
     free: ['A free roll. Nothing to lose. Give those dice a good shake.', 'Free roll! No pressure at all. Okay... a little pressure.'],
@@ -1090,7 +1160,7 @@
     first: ['Come on down! You are first. One question. Pera... o kapalaran?'],
     wait: ['But wait. Don’t answer yet.'],
     news: ['RJ has a surprise. You are our very first player tonight. And the first player... gets both.'],
-    both: ['Pera... AT kapalaran! Keep the three hundred. And roll for free. Everybody else... you should have gone first.'],
+    both: ['Pera... at kapalaran! Keep the three hundred. And roll for free. Everybody else... you should have gone first.'],
     offer: ['You can keep your winnings... or trade them for this Mystery Bag. Nobody knows what’s inside. Pera... o Mystery Bag?'],
     oneMore: ['And one more thing. Nobody won the roulette jackpot tonight... so that Mystery Bag is still on the table.'],
     tookBag: ['The bag! Brave. Nobody knows what’s inside... except RJ. Good luck.'],
@@ -1640,8 +1710,8 @@
   // Each line is written in full for a live voice. `vary` and `R` also note which recorded clips say it.
   const lines = {
     pickOpen: first => oneOf(first ? PICK_OPEN.first : PICK_OPEN.next),
-    turnFirst: n => vary('askFirst', n, [`${n}! You go first. So for you, no question. Pera... AT kapalaran! Keep the three hundred, and roll for free.`,
-      `${n} goes first! And the first player gets both. Pera... AT kapalaran! The three hundred is yours. Now roll.`]),
+    turnFirst: n => vary('askFirst', n, [`${n}! You go first. So for you, no question. Pera... at kapalaran! Keep the three hundred, and roll for free.`,
+      `${n} goes first! And the first player gets both. Pera... at kapalaran! The three hundred is yours. Now roll.`]),
     fateFree: n => vary('free', null, [`A free roll for ${n}. Nothing to lose. Give those dice a good shake.`, `Free roll! No pressure at all, ${n}. Okay... a little pressure.`]),
     plus: p => (p.bonus ? R(` Plus the ${num(p.bonus)} you already had. That's ${num(p.total)} pesos in all!`, ['plus1', SAY.plus[0]]) : ''),
     turn: n => vary('ask', n, [`${n}! Pera... o kapalaran?`, `${n}, come on down! Pera... o kapalaran?`, `Next up, ${n}. One question. Pera... o kapalaran?`]),
@@ -1999,6 +2069,7 @@
           <div class="danger">
             ${voice.kind() !== 'none' && !voice.blocked() ? '<button class="btn quiet" data-action="voice-test">Test the voice</button>' : ''}
             <button class="btn quiet" data-action="intro">Play the show intro</button>
+            <button class="btn quiet" data-action="music" aria-pressed="${music.on()}">${music.on() ? 'Turn the music off' : 'Turn the music on'}</button>
           </div>
         </div>
         ${manage ? `<ul class="manage">${manage}</ul>` : ''}
@@ -2405,8 +2476,8 @@
         vo: 'Two more sides. Times two... and times three. They multiply your first two dice. Double... or triple.' },
       { kicker: 'And one side opens', big: 'The roulette', art: `<div class="forever">${wheelSVG(WHEEL, 0, null)}</div>`,
         vo: `And one side opens the roulette. Nothing bad on this wheel. Five hundred. One thousand. Times four. Times five. Or... the jackpot. But every prize on it can only be won once. So the early birds get the worm. Sorry, ${tito}.` },
-      { kicker: 'House rules', big: 'No take-backs. No crying. No utang.',
-        vo: 'House rules. No take-backs. No crying. And no, you cannot pay your utang with your winnings. Okay... maybe you can.' },
+      { kicker: 'House rules', big: 'No take-backs. No crying.',
+        vo: 'House rules. No take-backs. No crying.' },
       { kicker: 'Phones down. Prayers up.', big: 'Let’s play!', art: logoHTML(), sound: 'fanfare',
         vo: 'So. Phones down. Prayers up. Let’s play... Rivera Royale!' },
     ];
@@ -3313,6 +3384,7 @@
       } catch (e) { /* not allowed here */ }
     },
     intro() { startIntro(); },
+    music() { music.toggle(); render(); },
     'phone-on'() { startPhoneLink(); render(); },
     'phone-off'() { stopPhoneLink(); render(); },
     voice(el) { voice.setName(el.dataset.voice); render(); voice.say(lines.test()); },

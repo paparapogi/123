@@ -62,6 +62,13 @@ recorded voice announces if any clip is there; the first lines wait a moment for
 intro lines are worded from the names on the list (the grandmother, and the first Tito), so each
 wording needs its own clip.
 
+## The music
+
+The background music is made in the page with Web Audio (`music` in `pamasko-dice.html`), not
+played from a file. It watches the screen the show is on and the announcer, so new screens need no
+music code of their own. `LOUD` sets how far under the voice it sits; the host cannot hear a
+change to it until it is published, so say so when you change it.
+
 ## Publishing
 
 - GitHub Pages serves this branch (`ccr-ac888f55-oh22gi`) at the repository's Pages address. A
