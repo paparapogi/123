@@ -16,7 +16,7 @@ controller. The host is RJ. `README.md` has the rules and how the show runs; rea
 ```
 npm install                  # once; then: npx playwright install chromium
 npm start                    # builds, then serves the game at http://localhost:8000/
-npm test                     # builds, then runs every check (about 15 minutes)
+npm test                     # builds, then runs every check (about 25 minutes)
 node tests/run.mjs phone     # only the checks whose names contain a word
 ```
 
@@ -34,9 +34,12 @@ GitHub Pages address, which serves this branch.
 
 - **The Mystery Bag's contents are a surprise.** Never name what is in the bag: not in the game,
   the README, a commit message, a test or a file name.
-- **The family's names stay out of the repository.** The list of players lives only in the
-  browser that runs the show. Tests use made-up names. Anything with real names in it (the
-  recording script, for one) goes in `local/`, which git ignores.
+- **The family's first names are in the game, and nowhere else.** The owner asked for them to be
+  built in (`FAMILY` in `pamasko-dice.html`) so that every device starts with the list. That is
+  the one place they go: not in a test, a commit message, the README or a file name. Tests use
+  made-up names. Nothing more about the family (surnames, ages, who is related to whom) goes in
+  the repository, and other files with real names (the recording script, for one) go in `local/`,
+  which git ignores.
 - **No keys in the repository.** The AI voice's key is typed into Host tools and stays in that
   browser.
 - **Two things are kept off the screen until their moment:** the first player's bonus (until the

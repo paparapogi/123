@@ -5,7 +5,7 @@ const callUp = async (page, name) => { await page.evaluate(n => { const li = [..
   const browser = await chromium.launch(proxy ? { proxy: { server: proxy } } : {});
   const page = await (await browser.newContext({ viewport: { width: 1480, height: 830 } })).newPage();
   const errs = []; page.on('pageerror', e => errs.push(e.message));
-  await page.addInitScript(() => { localStorage.setItem('pamasko-dice:sound', 'off'); });
+  await page.addInitScript(() => { localStorage.setItem('pamasko-dice:sound', 'off'); if (!localStorage.getItem('pamasko-dice:game')) localStorage.setItem('pamasko-dice:game', JSON.stringify({ state: { v: 1, rev: 1, at: 1, players: [], finale: null }, dirty: false })); });      // an emptied list, not a device new to the game (that one starts with the built-in names)
   await page.goto(require('url').pathToFileURL(require('path').resolve(__dirname, '..', 'index.html')).href); await page.waitForTimeout(700);
   await page.fill('#new-name', 'Tita Luz, Andrea, Tessa, Lola Naty, Tito Manny, Tito Nonoy, Tita Gina, Aida, Tanya, Sandra, Carding');
   await page.press('#new-name', 'Enter'); await page.waitForTimeout(300);

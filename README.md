@@ -1,6 +1,7 @@
 # Rivera Royale
 
-A one-evening Christmas game show for the family, run from one tablet or phone.
+A one-evening Christmas game show for the family, run from one big screen, with a phone as the
+dice if you like.
 
 Each person is called up and asked one question: **Pera o Kapalaran?**
 
@@ -36,19 +37,24 @@ Each wedge can come up once; after that it is off the wheel for everyone else.
 show is over. When the host taps **End the show**, the game names the big winner and rolls the
 credits as if that were all. Then the screen goes dark: "But wait… there's one more." The lowest
 roller (who doesn't already hold a Mystery Bag) is called up and asked to keep their winnings or
-hand them back for a Mystery Bag. A tie is settled by a roll-off. If nobody won the roulette
-Jackpot, the host can then offer that bag to the next lowest roller.
+hand them back for a Mystery Bag. A tie is settled by a roll-off.
+
+A bag that is turned down is not lost. If the person asked keeps the money, the host can offer the
+same bag to the next lowest roller, and so on down the line until someone takes it. If nobody won
+the roulette Jackpot, its bag is handed out the same way afterwards, so up to two bags go out at
+the end. Nobody is asked twice.
 
 A roll pays ₱70 to ₱1,150 in cash, about ₱407 on average, and beats the ₱300 about 38% of the
-time. If all eleven people roll, the night costs about ₱4,500 on average (under ₱6,100 nine nights
-in ten). The dice and the wheel are drawn fairly, and the whole turn, including any extra spin or
+time. If seventeen people play and all of them roll, the night costs about ₱6,900 on average (under
+₱8,900 nine nights in ten); each person who rolls adds about ₱408. The dice and the wheel are drawn fairly, and the whole turn, including any extra spin or
 roll, is fixed and saved the instant the dice are first let go; the tumble and the spins only
 reveal it. The first player's kept ₱300 comes on top of all that: it adds ₱300 to the night if
 that person would have rolled anyway, or about ₱400 if they would have taken Pera.
 
 ## Running the show
 
-1. Open the game, add everyone's name, and tap **Start the show** for the intro.
+1. Open the game (the family is already on the list; add or remove names if needed) and tap
+   **Start the show** for the intro.
 2. Tap **Spin for the first player** (after the first turn it reads **Spin for the next
    player**). A wheel of the waiting names decides who is up, so the order is fair (roulette
    prizes can only be won once, which favours going early). The person it lands on is called up
@@ -107,10 +113,23 @@ Once clips are in the `voice` folder, the recorded voice is the announcer on any
 voice has been picked yet: nobody has to switch it on. Picking another voice in Host tools is
 remembered on that device.
 
-To keep the script a fixed list (85 clips for eleven names), the recorded voice says a name as
+To keep the script a fixed list (74 sentences, plus one clip for each name), the recorded voice says a name as
 its own clip and does not say amounts; the number is on the screen. A line with no clip, or a
 sentence not recorded yet, is read by the AI voice if a key is set, otherwise by the device's
 voice. A name with no clip is simply left out.
+
+**The names.** The family's names are built into the game (`FAMILY`, near the top of the script),
+so a device that has never opened it starts with everyone on the list. After that the list belongs
+to that device: names can be added or removed there, and a refresh keeps the changes. If the list
+is ever deleted, the empty lobby has **Add the family** to put the built-in names back in one tap.
+
+**A changed list on another device.** If names were added or removed on one device, a link can
+carry that list to another. Open **Host tools** on the device that has the names and tap **Show
+the link** under "These names on another device". Scan the QR
+code with the other device, or open the address shown, and the game opens there with the same
+names. The names travel in the link itself (after the `#`, which is never sent to the web
+server) and are then saved on that device, so pass the link only to the family. A link adds only
+the names that are missing, and changes nothing on a device where a turn has already been played.
 
 **Background music.** A quiet beat plays under the show while it is on a stage: the intro, the
 wheel, a turn and the ending. It rests in the lobby, drops lower while the announcer talks, and
@@ -142,7 +161,8 @@ to read a phone's motion sensors or connect two devices directly.
 
 1. In the repository on GitHub: **Settings → Pages → Deploy from a branch**, pick this branch and
    `/ (root)`, and save. After a minute the game is at `https://<user>.github.io/<repo>/`.
-2. Open that address on the big screen and add the names (several at once, separated by commas).
+2. Open that address on the big screen. The family is already on the list; more names can be
+   added several at once, separated by commas.
 3. **Host tools → Connect a phone**, then scan the QR code with the phone and tap
    **Start**.
 
@@ -158,8 +178,9 @@ it was turned on last. Any other tab lets go and says the phone is in use elsewh
 **Use the phone here** button. If the tab that has the phone is closed, another open tab takes it
 back by itself.
 
-On this address the record is saved in the big screen's browser, and the announcer uses the
-device's own voice (a Filipino one if installed) or the AI voice described above.
+On this address the record is saved in the big screen's browser. The announcer is the recorded
+voice when its clips are in the `voice` folder; otherwise it is the device's own voice (a Filipino
+one if installed) or the AI voice described above.
 
 ## Working on it on your own computer
 
@@ -168,7 +189,7 @@ With [Node.js](https://nodejs.org) installed, in this folder:
 ```
 npm install                       # once (then, to run the checks: npx playwright install chromium)
 npm start                         # builds index.html and serves the game at http://localhost:8000/
-npm test                          # runs every check: about 15 minutes
+npm test                          # runs every check: about 25 minutes
 ```
 
 Use that local address rather than opening `index.html` as a file. The game there is a separate
@@ -176,7 +197,7 @@ copy with its own saved names, like any other browser. The dice phone cannot be 
 because a phone only shares its motion sensors with a secure (https) address; use the GitHub Pages
 address for that.
 
-Private working files, such as the recording script with the family's names in it, belong in a
+Private working files, such as the recording script, belong in a
 `local/` folder, which git ignores.
 
 ## Files

@@ -619,7 +619,7 @@
   .roll.phone-shaking .tray::before { animation-duration: .45s; }
   @keyframes phoneshake { 0%, 100% { transform: rotate(-14deg) translateX(-6%); } 50% { transform: rotate(14deg) translateX(6%); } }
   @keyframes flyin { from { opacity: 0; transform: translate(var(--fx, 0), 150%) scale(2.6) rotate(40deg); } 18% { opacity: 1; } to { opacity: 1; transform: none; } }
-  .phone-box { display: flex; flex-direction: column; gap: .7rem; }
+  .phone-box, .share-box { display: flex; flex-direction: column; gap: .7rem; }
   .qr-box { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
   .qr { width: 11rem; max-width: 100%; height: auto; border-radius: .6rem; flex: none; }
   .qr-box div { min-width: 0; flex: 1 1 12rem; }
@@ -759,6 +759,9 @@
   const LS_PAIR = 'pamasko-dice:pair-code';
   const LS_LINK = 'pamasko-dice:phone-link';
   const LS_MUSIC = 'pamasko-dice:music';
+  // Everyone who is playing, built in at the host's request so that a device new to the game starts
+  // with the whole family on its list. Change the list here; a device that already has a list keeps its own.
+  const FAMILY = ['Tita Lele', 'Alyssa', 'Trina', 'Nanay', 'Tito Mamer', 'Tito Nestor', 'Tita Gem', 'Aira', 'Trisha', 'Sophia', 'Caloy', 'Yna', 'Kristine', 'Olie', 'Arnel', 'Zoe', 'Kelsey'];
   // Loaded only when a dice phone is being connected.
   const PEER_SRC = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
   const QR_SRC = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
@@ -798,6 +801,7 @@
 
   let state = blank();
   let dirty = false;             // this device holds changes the saved copy doesn't have yet
+  const firstVisit = !store.get(LS_GAME);      // this browser has never held a game
   try {
     const saved = JSON.parse(store.get(LS_GAME));
     if (saved && isGame(saved.state)) { state = saved.state; dirty = !!saved.dirty; }
@@ -1979,7 +1983,7 @@
       const chips = waiting.map(p => `<span class="name-chip">${esc(p.name)}</span>`).join('');
       const lost = !P.length && Array.isArray(state.lastRoster) ? state.lastRoster.length : 0;
       const hint = !P.length
-        ? `<p class="note">Nobody’s on the list yet. Add everyone who’s playing, then spin to see who goes first.</p>${lost ? `<div><button class="btn ghost" data-action="restore-names"${dis}>Bring back the last list (${lost} ${lost === 1 ? 'name' : 'names'})</button></div>` : ''}`
+        ? `<p class="note">Nobody’s on the list yet. Add everyone who’s playing, then spin to see who goes first.</p>${lost ? `<div><button class="btn ghost" data-action="restore-names"${dis}>Bring back the last list (${lost} ${lost === 1 ? 'name' : 'names'})</button></div>` : ''}${FAMILY.length ? `<div><button class="btn ghost" data-action="family"${dis}>Add the family (${FAMILY.length} names)</button></div>` : ''}`
         : (!waiting.length ? '<p class="note">Everyone on the list has played. Add a name if someone’s missing.</p>' : '');
       const spinNext = waiting.length
         ? `<div class="spin-next"><button class="btn primary big" data-action="pick"${dis}>${waiting.length > 1 ? (done.length ? 'Spin for the next player' : 'Spin for the first player') : `Last up: ${esc(waiting[0].name)}`}</button>
@@ -1991,7 +1995,7 @@
           <input id="new-name" name="name" type="text" maxlength="600" placeholder="Add a name, or several with commas" autocomplete="off" autocapitalize="words" enterkeyhint="done"${dis}>
           <button class="btn ghost" type="submit"${dis}>Add</button>
         </form>
-        ${ui.addError ? `<p class="error" role="alert">${esc(ui.addError)}</p>` : ''}`;
+        ${ui.addError ? `<p class="error" role="alert">${esc(ui.addError)}</p>` : ''}${ui.linkNote ? `<p class="fine" role="status">${esc(ui.linkNote)}</p>` : ''}`;
     }
 
     const rows = done.map((p, i) => {
@@ -2059,6 +2063,16 @@
             <div class="qr-box">${ui.qr}<div><p class="fine">Or open this address on the phone:</p><p class="qr-url">${esc(pairUrl())}</p></div></div>
             <div><button class="btn quiet" data-action="phone-off">Disconnect the phone</button></div></div>`;
     }
+    // The names can travel to another device in a link, so nobody types them twice.
+    let shareBox = '';
+    if (!hasHost && P.length) {
+      shareBox = ui.namesOpen
+        ? `<div class="share-box"><p><b>These names on another device.</b> Scan this there, or open the address, and the game opens with the same ${P.length} names on its list. The names travel in the link itself and are then saved on that device, so pass it only to the family.</p>
+            <div class="qr-box">${namesQr()}<div><p class="fine">The address:</p><p class="qr-url" id="names-url">${esc(namesUrl())}</p></div></div>
+            <div><button class="btn quiet" data-action="names-copy">${ui.namesCopied ? 'Copied' : 'Copy the address'}</button> <button class="btn quiet" data-action="names-link">Hide the link</button></div></div>`
+        : `<div class="share-box"><p><b>These names on another device.</b> A link can carry the list, so nobody has to type it again.</p>
+            <div><button class="btn quiet" data-action="names-link">Show the link</button></div></div>`;
+    }
     const host = `<details class="host"${ui.hostOpen ? ' open' : ''}>
       <summary>Host tools</summary>
       <div class="host-body">
@@ -2069,6 +2083,7 @@
           ${twist ? `<div><dt>Lowest-roller bag</dt><dd>${swapped.length ? esc(list(swapped.map(p => p.name))) : 'Not given yet'}</dd></div>` : ''}
         </dl>
         ${phoneBox}
+        ${shareBox}
         <div class="voice-box">
           ${sourcePick}
           <p class="fine">${esc(voice.describe())}</p>
@@ -2271,6 +2286,8 @@
   const pipDie = n => `<span class="pip-die" role="img" aria-label="Rolled ${n}">${pipCells(n)}</span>`;
   const spots = n => n === 1 ? 'one Mystery Bag' : `${n} Mystery Bags`;
 
+  /** Mystery Bags still to be handed out at the end: the lowest roller's, and the roulette's too if nobody won it. */
+  const bagsLeft = s => 1 + (s.players.some(wonBag) ? 0 : 1) - Object.values(s.finale.decisions).filter(d => d === 'bag').length;
   /** Rollers who could still be offered a Mystery Bag, lowest first. */
   function bagPool(s) {
     const f = s.finale;
@@ -2336,9 +2353,9 @@
 
     if (!f.picked.length) html += '<p class="closing foil">Maligayang Pasko!</p><button class="btn ghost wide" data-action="home">Back to the record</button>';
     if (f.picked.length && f.picked.every(id => f.decisions[id])) {
-      const jackpotOpen = !state.players.some(wonBag);
-      if (jackpotOpen && f.slots < 2 && bagPool(state).length) {
-        html += `<div class="round"><p><b>Nobody won the roulette Jackpot,</b> so its Mystery Bag is still on the table.</p>
+      if (bagsLeft(state) > 0 && bagPool(state).length) {      // a bag nobody has taken yet goes on down the line
+        const last = f.picked[f.picked.length - 1], passed = f.decisions[last] === 'cash';
+        html += `<div class="round"><p><b>${passed ? `${esc(nameOf(last))} kept the money,` : 'Nobody won the roulette Jackpot,'}</b> so ${passed ? 'that' : 'its'} Mystery Bag is still on the table.</p>
           <button class="btn ghost wide" data-action="offer-next"${dis}>Offer it to the next lowest roller</button></div>`;
       }
       html += '<p class="closing foil">Now that’s the show. Maligayang Pasko!</p><button class="btn ghost wide" data-action="home">Back to the record</button>';
@@ -2375,6 +2392,7 @@
   function go(r, keepFresh) {
     route = r;
     ui.addError = '';
+    ui.linkNote = '';
     ui.enter = true;
     if (!keepFresh) ui.fresh = null;
     render();
@@ -2478,7 +2496,7 @@
         vo: 'But first, one question. Pera... o kapalaran? Money... or destiny? Take the three hundred and sit back down. Or leave it on the table... and roll.' },
       { kicker: 'Kapalaran', big: 'Three dice. One throw.', art: showDice,
         vo: 'Three dice. The first two give you pesos. The last one decides your fate. It could be seventy pesos. It could be more than one thousand. No pressure.' },
-      { kicker: 'On the last die', big: `One side pays ${peso(1000)}. One pays nothing.`, art: `<div class="flats"><div class="flat star">${STAR_ICON}<span>${peso(1000)}</span></div><div class="flat zero"><span>${peso(0)}</span></div></div>`,
+      { kicker: 'On the last die', big: `One side adds ${peso(1000)}. One adds nothing.`, art: `<div class="flats"><div class="flat star">${STAR_ICON}<span>${peso(1000)}</span></div><div class="flat zero"><span>${peso(0)}</span></div></div>`,
         vo: 'On the last die, one side is worth one thousand pesos. And one side is worth exactly zero. We do not talk about that side.' },
       { kicker: 'Also on the last die', big: 'Times two. Times three.', art: '<div class="flats"><div class="flat times"><span><i>×</i>2</span></div><div class="flat times"><span><i>×</i>3</span></div></div>',
         vo: 'Two more sides. Times two... and times three. They multiply your first two dice. Double... or triple.' },
@@ -3045,14 +3063,14 @@
     return c;
   }
   const pairUrl = () => `${window.location.origin}${window.location.pathname}?pair=${pairCode()}${LINK_VIA ? '&link=' + encodeURIComponent(LINK_VIA) : ''}`;
-  function qrSVG(text) {
+  function qrSVG(text, label) {
     const qr = window.qrcode(0, 'M');
     qr.addData(text);
     qr.make();
     const n = qr.getModuleCount();
     let d = '';
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c} ${r}h1v1h-1z`;
-    return `<svg class="qr" viewBox="-2 -2 ${n + 4} ${n + 4}" role="img" aria-label="QR code that connects the dice phone"><rect x="-2" y="-2" width="${n + 4}" height="${n + 4}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+    return `<svg class="qr" viewBox="-2 -2 ${n + 4} ${n + 4}" role="img" aria-label="${label || 'QR code that connects the dice phone'}"><rect x="-2" y="-2" width="${n + 4}" height="${n + 4}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
   }
   /* Every tab of the game in one browser has the same pairing code, and only one of them can hold the phone.
      The tab that turns the phone on takes it; any other tab lets go at once and says so. */
@@ -3538,6 +3556,19 @@
       commit(s => { if (s.players.length) s.lastRoster = s.players.map(p => p.name); s.players = []; s.finale = null; });
       go({ name: 'home' });
     },
+    family() {
+      if (state.players.length || state.finale) return;
+      if (commit(addFamily)) render();
+    },
+    'names-link'() {
+      ui.namesOpen = !ui.namesOpen;
+      ui.namesCopied = false;
+      if (ui.namesOpen && !window.qrcode) loadScript(QR_SRC).then(() => { if (!busy && route.name === 'home') render(); }).catch(() => { /* the address is shown as text too */ });
+      render();
+    },
+    'names-copy'() {
+      try { navigator.clipboard.writeText(namesUrl()).then(() => { ui.namesCopied = true; if (!busy && route.name === 'home') render(); }).catch(() => { /* the address is on screen to copy by hand */ }); } catch (e) { /* same */ }
+    },
     'restore-names'() {
       const back = Array.isArray(state.lastRoster) ? state.lastRoster : [];
       if (!back.length || state.players.length) return;
@@ -3560,9 +3591,11 @@
     },
     'offer-next'() {
       const f = state.finale;
-      if (!f || f.pending || f.slots >= 2 || !bagPool(state).length) return;
+      if (!f || f.pending || !f.picked.every(id => f.decisions[id]) || bagsLeft(state) < 1 || !bagPool(state).length) return;
+      const passed = f.decisions[f.picked[f.picked.length - 1]] === 'cash';      // the last one asked kept the money: the same bag moves on
       if (!commit(pickLowest)) return;
       render();
+      if (passed) { banner('Still on the table', 'The Mystery Bag goes to the next in line', 2000); setTimeout(announceOffer, 2300); return; }
       banner('And one more…', 'Nobody won the roulette Jackpot', 2000);
       voice.say(lines.oneMore()).then(spoke => setTimeout(announceOffer, spoke ? 300 : 2300));
     },
@@ -3574,12 +3607,35 @@
       const card = el.closest('.offer');
       if (!commit(s => { s.finale.decisions[id] = took ? 'bag' : 'cash'; })) return;
       if (took) { sfx.star(); fx.at(card, { n: 70, power: 15 }); banner('Mystery Bag!', p.name, 1600); }
-      const settled = () => !!state.finale && state.finale.picked.every(x => state.finale.decisions[x]);
+      const settled = () => !!state.finale && state.finale.picked.every(x => state.finale.decisions[x]) && !(bagsLeft(state) > 0 && bagPool(state).length);      // nothing left to hand out
       const wasLast = settled();
       voice.say(took ? lines.tookBag(p.name) : lines.keptCash(p.name)).then(spoke => { if (wasLast && settled()) setTimeout(() => voice.say(lines.goodbye()), spoke ? 400 : 2500); });
       render();
     },
   };
+
+  /* A link can carry the list of names, so a second device does not need them typed again:
+     the game's address, then #names=Ana,Ben. The part after the # stays on the device: it is never
+     sent to the web server. The names are added once, to a game nobody has played yet. */
+  const namesUrl = () => `${window.location.href.split(/[?#]/)[0]}#names=${encodeURIComponent(state.players.map(p => p.name).join(','))}`;
+  const namesQr = () => {
+    const url = namesUrl();
+    if (!window.qrcode) return '';
+    if (!ui.namesQr || ui.namesQr.url !== url) ui.namesQr = { url, svg: qrSVG(url, 'QR code that opens the game with these names') };
+    return ui.namesQr.svg;
+  };
+  const addFamily = s => FAMILY.forEach((name, i) => s.players.push({ id: newId() + i, name, status: 'waiting', faces: null, dice: null, total: null, at: Date.now() + i }));
+  function namesFromLink() {
+    let raw = '';
+    try { raw = decodeURIComponent((window.location.hash.match(/^#names=(.*)$/) || [])[1] || ''); } catch (e) { return; }
+    if (!raw) return;
+    try { window.history.replaceState(null, '', window.location.href.split('#')[0]); } catch (e) { /* the address just keeps its tail */ }
+    if (state.finale || state.players.some(p => p.status !== 'waiting')) return;      // a show is under way on this device: leave its list alone
+    const have = new Set(state.players.map(p => p.name.toLowerCase())), fresh = [];
+    raw.split(/[,;\n]+/).map(n => n.replace(/\s+/g, ' ').trim().slice(0, 24)).filter(Boolean).slice(0, 60).forEach(n => { const k = n.toLowerCase(); if (!have.has(k)) { have.add(k); fresh.push(n); } });
+    if (!fresh.length) return;
+    if (commit(s => fresh.forEach((name, i) => s.players.push({ id: newId() + i, name, status: 'waiting', faces: null, dice: null, total: null, at: Date.now() + i })))) ui.linkNote = `${fresh.length === 1 ? 'One name' : `${fresh.length} names`} came with the link.`;
+  }
 
   function addPlayer() {
     const input = document.getElementById('new-name');
@@ -3670,6 +3726,9 @@
   if (!hasHost && QS.has('pair')) {
     startController();                       // this device is the dice
   } else {
+    if (firstVisit && !hasHost && !state.players.length && !/^#names=./.test(window.location.hash)) commit(addFamily);      // a device new to the game starts with the family; a names link brings its own list instead
+    namesFromLink();
+    window.addEventListener('hashchange', () => { namesFromLink(); if (!busy && route.name === 'home') render(); });      // the link opened in a tab that already shows the game
     link.onMessage(fromPhone);
     link.onStatus(phoneLinkChanged);
     ai.onChange(() => { if (route.name === 'home' && !busy) render(); });

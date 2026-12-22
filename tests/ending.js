@@ -113,6 +113,14 @@ async function open(browser, size, stateObj, mockVoice) {
   st = await page.saved();
   check('second bag goes to the next lowest roller', st.finale.picked.length === 2 && st.players.find(p => p.id === st.finale.picked[1]).name === 'Tessa', JSON.stringify(st.finale.picked));
   await page.click('[data-choice=cash]'); await page.waitForTimeout(500); await page.click('[data-choice=cash]'); await page.waitForTimeout(700);
+  check('she kept the money, so that bag is still on the table for the next lowest', !!(await page.$('[data-action=offer-next]')) && /Tessa kept the money/i.test(await page.locator('.finale').innerText()));
+  await page.click('[data-action=offer-next]'); await page.waitForTimeout(900); await page.shot('16b-still-on-the-table');
+  await page.waitForTimeout(4300);
+  st = await page.saved();
+  check('the bag she passed up goes to the next lowest after her', st.finale.picked.length === 3 && st.players.find(p => p.id === st.finale.picked[2]).name === 'Tita Gina' && (await page.locator('[data-choice=bag]').count()) === 1, JSON.stringify(st.finale.picked));
+  await page.click('[data-choice=bag]'); await page.waitForTimeout(500); await page.click('[data-choice=bag]'); await page.waitForTimeout(2200);
+  st = await page.saved();
+  check('with both bags taken, nothing more is offered', !(await page.$('[data-action=offer-next]')) && !(await page.$('[data-choice=bag]')) && Object.values(st.finale.decisions).filter(d => d === 'bag').length === 2);
   await page.shot('17-all-done', true);
   await page.click('text=Back to the record'); await page.waitForTimeout(300); await page.shot('18-lobby-after', true);
   console.log('errors:', page.errors.length ? page.errors.join('\n') : 'none'); results.push(page.errors.length === 0);
